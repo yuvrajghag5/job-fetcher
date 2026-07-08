@@ -1,0 +1,5 @@
+# Normalize line endings across OSes: store LF in the repo, check out native.
+* text=auto
+*.py   text eol=lf
+*.md   text
+*.yaml text eol=lf

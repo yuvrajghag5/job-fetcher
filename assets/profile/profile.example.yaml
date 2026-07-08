@@ -1,0 +1,62 @@
+# ============================================================================
+#  PROFILE TEMPLATE  —  copy this file to `profile.yaml` and fill in YOUR details.
+#      cp profile.example.yaml profile.yaml
+#  profile.yaml is git-ignored so your personal data is never committed.
+#
+#  This describes WHO YOU ARE. It drives Claude's fit-ranking.
+#  WHAT to search for (roles/locations) lives in ../../search_config.yaml.
+# ============================================================================
+
+name: Your Name
+
+contact:
+  email: you@example.com
+  phone: ""
+  location: City, Country
+  github: ""
+  linkedin: ""
+
+# Right-to-work situation. Used by the ranker for visa / seniority fit.
+work_authorization:
+  status: international_student        # or: citizen | permanent_resident | eu_national
+  visa: ""                             # e.g. student residence permit
+  werkstudent_eligible: true           # can you work as a working student?
+  full_time_eligible: false            # available for full-time permanent roles?
+  needs_sponsorship_for_fulltime: true
+
+availability:
+  type: werkstudent_or_internship      # or: full_time | part_time | internship
+  hours_per_week_during_semester: 20   # legal Werkstudent cap in DE during lectures
+  hours_per_week_semester_break: 40
+  earliest_start: immediate
+  notice_period: none
+
+# The ranker awards "matched skills" points for these. Group however you like.
+skills:
+  programming:
+    - Python
+    - SQL
+  machine_learning:
+    - scikit-learn
+    - PyTorch
+  data_engineering:
+    - ETL/ELT pipelines
+    - Docker
+  tools:
+    - Git
+    - Linux
+
+# Tie-breakers / narrative hooks the ranker and cover-letter writer can use.
+strengths:
+  - Example: end-to-end project you shipped
+  - Example: a standout result or grade
+
+# The ranker MUST down-rank jobs that violate these. Tune to your situation.
+constraints:
+  german_level: A1                     # A1 | A2 | B1 | B2 | C1 | C2
+  english: C2
+  requires_english_working_language: true
+  seniority: early_career              # early_career | mid | senior
+  employment_type: [werkstudent, internship, part-time]
+  max_hours_during_semester: 20
+  no_relocation_outside: Germany

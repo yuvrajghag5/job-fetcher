@@ -1,0 +1,29 @@
+# ============================================================================
+#  JOB SEARCH CONFIG  —  the ONE place to change WHAT gets fetched.
+#  Edit this per person / per search. No code changes needed.
+#  fetch.py runs one query per (role x location).
+# ============================================================================
+
+# Job titles / keywords to search for.
+roles:
+  - Werkstudent Data Science
+  - Werkstudent Machine Learning
+  - Werkstudent Artificial Intelligence
+  - Werkstudent Data Engineering
+  - Working Student AI Engineer
+  - Data Science Intern
+  - Machine Learning Intern
+  - Computer Vision Werkstudent
+
+# Where to search. Use German city names; "remote" maps to home-office jobs.
+locations:
+  - Mannheim
+  - Heidelberg
+  - Frankfurt
+  - remote
+
+# ---- fetch tuning (optional; CLI flags override these) ----
+radius_km: 50               # search radius around each city (umkreis)
+results_per_page: 25        # jobs per page
+max_pages: 2                # pages per (role x location) query
+published_within_days: 30   # only jobs posted within this many days
