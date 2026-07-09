@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
 # Chrome/Edge headless is the PDF engine (no extra Python deps needed).
 CHROME_CANDIDATES = [
@@ -110,14 +111,25 @@ def convert(md_path, pdf_path):
     with open(md_path, encoding="utf-8") as fh:
         md = fh.read()
     title = os.path.splitext(os.path.basename(pdf_path))[0]
+    # Chrome resolves --print-to-pdf relative to its own cwd, so pass absolute paths.
+    pdf_path = os.path.abspath(pdf_path)
     html_path = pdf_path.replace(".pdf", ".html")
     with open(html_path, "w", encoding="utf-8") as fh:
         fh.write(md_to_html(md, title))
-    subprocess.run([CHROME, "--headless=new", "--disable-gpu",
-                    "--no-pdf-header-footer",
-                    f"--print-to-pdf={pdf_path}", html_path],
-                   check=True, capture_output=True)
-    os.remove(html_path)
+    # Fresh temp profile: avoids "profile locked" when Chrome is already running,
+    # which otherwise makes headless exit 0 without writing the PDF.
+    user_data_dir = tempfile.mkdtemp(prefix="md2pdf_chrome_")
+    try:
+        subprocess.run([CHROME, "--headless=new", "--disable-gpu",
+                        f"--user-data-dir={user_data_dir}",
+                        "--no-pdf-header-footer",
+                        f"--print-to-pdf={pdf_path}", html_path],
+                       check=True, capture_output=True)
+    finally:
+        os.remove(html_path)
+        shutil.rmtree(user_data_dir, ignore_errors=True)
+    if not os.path.exists(pdf_path):
+        raise RuntimeError(f"Chrome exited 0 but no PDF was written to {pdf_path}")
     print(f"wrote {pdf_path} ({os.path.getsize(pdf_path)} bytes)")
 
 

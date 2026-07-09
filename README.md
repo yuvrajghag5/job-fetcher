@@ -14,8 +14,15 @@ storage, status tracking, PDF export) are plain Python scripts. The loop is
 **human-in-the-loop and resumable**: it pauses for you to approve a shortlist and
 to apply manually.
 
-Jobs are fetched from the **Bundesagentur für Arbeit "Jobsuche" API** (free,
-official, strong German + Werkstudent coverage). More sources can be added later.
+Jobs are fetched from pluggable **sources** (enable them in `search_config.yaml`):
+
+- **bundesagentur** — Bundesagentur für Arbeit "Jobsuche" API. Free, no key, strong German + Werkstudent coverage.
+- **arbeitnow** — Arbeitnow job-board feed. Free, no key, German/EU + remote.
+- **jsearch** — JSearch via RapidAPI = **Google for Jobs (LinkedIn, Indeed, Glassdoor…)**. Needs a free `JSEARCH_API_KEY` (see `.env.example`); auto-skips if unset.
+
+Adding another source is a single generator registered in `fetch.py`'s `SOURCE_ITERATORS`.
+
+> Note: LinkedIn, Indeed, and Xing have **no free/official job-search API** and block scraping — `jsearch` is the legitimate way to reach LinkedIn/Indeed listings (via Google for Jobs).
 
 ---
 
@@ -24,10 +31,11 @@ official, strong German + Werkstudent coverage). More sources can be added later
 | Path | What it is |
 |------|-----------|
 | `SKILL.md` | The skill definition Claude reads: the 6-step workflow, the fit-scoring rubric, and tailoring guidance. |
-| `search_config.yaml` | **The one place to change what gets fetched** — roles, locations, radius, recency. |
+| `search_config.yaml` | **The one place to change what gets fetched** — roles, locations, sources, radius, recency. |
+| `.env.example` | Template for the optional `JSEARCH_API_KEY` (LinkedIn/Indeed). Copy to `.env`. |
 | `assets/profile/*.example.*` | Templates. Copy to `profile.yaml` + `master_cv.md` and fill in your details (these stay local / git-ignored). |
 | `scripts/db.py` | SQLite schema + status state machine. |
-| `scripts/fetch.py` | Bundesagentur API → normalize → dedup → insert. |
+| `scripts/fetch.py` | Multi-source fetch (bundesagentur · arbeitnow · jsearch) → normalize → dedup → insert. |
 | `scripts/track.py` | Record application outcomes; show the pipeline board. |
 | `scripts/md2pdf.py` | Convert a tailored `.md` to a styled PDF (via headless Chrome/Edge). |
 | `references/german_cv.md` | German-market CV + cover-letter conventions. |
@@ -81,13 +89,18 @@ cp assets/profile/master_cv.example.md    assets/profile/master_cv.md
 #   → edit both with your real details. master_cv.md is the source of truth for tailoring.
 
 # 3. choose what to search for
-#   → edit search_config.yaml: set `roles` and `locations`
+#   → edit search_config.yaml: set `roles`, `locations`, and `sources`
 
-# 4. initialize the local database
+# 4. (optional) enable the LinkedIn/Indeed source (jsearch)
+cp .env.example .env
+#   → paste your free RapidAPI JSearch key into JSEARCH_API_KEY in .env
+#   → skip this and jsearch just skips itself; bundesagentur + arbeitnow still run
+
+# 5. initialize the local database
 python scripts/db.py init
 ```
 
-That's it. No API keys to configure (see **Secrets** below).
+That's it — the two default sources need no keys (see **Secrets** below).
 
 ---
 
@@ -150,11 +163,17 @@ published_within_days: 30
 
 ## Secrets
 
-**There are none to manage.** The Bundesagentur für Arbeit "Jobsuche" API uses a
-**public, static key** (`jobboerse-jobsuche`) that is identical for every client
-and safe to commit — `fetch.py` uses it by default. If you ever want to override
-it, set the `JOBSUCHE_API_KEY` environment variable (see `.env.example`).
-`.env` is git-ignored so any future real keys stay out of the repo.
+**Only one, and only if you want LinkedIn/Indeed coverage.** The Bundesagentur
+API uses a **public, static key** (`jobboerse-jobsuche`) that's safe to commit —
+`fetch.py` uses it by default. Arbeitnow needs no key. The **jsearch** source
+needs your own free RapidAPI key in `JSEARCH_API_KEY`; if unset it just skips.
+
+`fetch.py` auto-loads `<skill-root>/.env` (a tiny stdlib loader — no dependency),
+so just `cp .env.example .env` and paste your key there. `.env` is git-ignored,
+so the key never lands in the repo. A real environment variable still wins over
+`.env` if you'd rather export it. To subscribe to JSearch: create a free RapidAPI
+account, open the **JSearch** API (by OpenWeb Ninja), and subscribe to the free
+**Basic** plan — the key then works.
 
 ---
 

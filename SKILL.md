@@ -31,8 +31,10 @@ API.
 ## Files
 
 - `search_config.yaml` — **the single place** that defines what gets fetched:
-  `roles`, `locations`, and fetch tuning (radius, recency). Edit this to retarget
-  the search for any person; `fetch.py` reads it.
+  `roles`, `locations`, `sources` (bundesagentur · arbeitnow · jsearch), and
+  fetch tuning (radius, recency). Edit this to retarget the search; `fetch.py`
+  reads it. The `jsearch` source (LinkedIn/Indeed) needs `JSEARCH_API_KEY` in a
+  local `.env` (auto-loaded) and skips itself if unset — mind its small free quota.
 - `assets/profile/profile.yaml` — who the candidate is: skills, strengths, and
   **constraints** (German A1, Werkstudent 20h cap, early-career). Drives your
   ranking. Read it, don't regenerate it.
@@ -48,16 +50,32 @@ State lives in `state/jobs.db`. Status lifecycle:
 `NEW → RANKED → APPROVED → TAILORED → APPLIED → RESPONSE/REJECTED/GHOSTED`
 (plus `SKIPPED` when the user rejects a job at review).
 
+## Interaction style — be concise, not chatty
+
+This skill runs a lot of mechanical steps. Keep the conversation tight:
+
+- **Don't narrate plumbing.** No "Let me read the file / run a command" play-by-play.
+  Just do it and report the *result*.
+- **At each PAUSE, ask exactly ONE question** with a clear default — e.g.
+  "Approve which ids? (default: 66)". Do **not** present a 3–4 option menu every
+  turn, and don't offer optional extras (PDFs, German versions, re-fetching)
+  unprompted — do the core task and, at most, name one relevant next step.
+- **Surface only decision-relevant caveats** — 1–3 bullets max (e.g. a genuine
+  blocker like German level, a location problem). Don't list every consideration.
+- **Don't re-summarize.** Say each thing once. No recap walls.
+- The PAUSES themselves are non-negotiable (see steps 3 and 5) — being concise
+  means shorter messages, not skipping the human-in-the-loop checkpoints.
+
 ## The 6-step workflow
 
 Run these in order. **Respect the two PAUSE points** — do not steamroll past the
 user.
 
 ### 1. FETCH  *(script)*
-Run `python scripts/fetch.py` (it reads `roles`/`locations` from
-`search_config.yaml`, dedups, and inserts NEW jobs). Report how many new jobs
-landed. To retarget the search, edit `search_config.yaml` — no code changes.
-> Detailed usage: filled in Phase 2.
+Run `python scripts/fetch.py` (it reads `roles`/`locations`/`sources` from
+`search_config.yaml`, dedups across sources, and inserts NEW jobs). Report how
+many new jobs landed, per source. To retarget the search, edit
+`search_config.yaml` — no code changes.
 
 ### 2. RANK  *(you, in-context)*
 
@@ -86,8 +104,12 @@ Start at 0 and add:
   (candidate is limited to ~20h/week during semester).
 - Clearly senior (Lead/Head/Senior/Principal/Manager or heavy experience demand)
   → **cap 35**.
-- Requires fluent German (C1/C2, "verhandlungssicher", "fließend Deutsch",
-  "sehr gute Deutschkenntnisse") → **cap 40** (profile german_level is A1).
+- Requires German **above the candidate's level** → **cap 40**. If the profile
+  `german_level` is A1/A2, this includes not just "fluent"/C1/C2/"verhandlungssicher"/
+  "fließend"/"sehr gute Deutschkenntnisse" but also plain **"gute Deutschkenntnisse"**
+  and any German-only posting where the *work itself* is German-language. Only a
+  stated "Grundkenntnisse"/"basic German" or an explicitly English-working-language
+  role escapes this cap.
 
 **Bands** (for your recommendation, not stored separately):
 `80–100` strong — recommend · `60–79` good — worth applying · `40–59`
@@ -141,6 +163,11 @@ Work the `APPROVED` queue **one job at a time, highest score first**
 2. Write two files into `applications/<id>/`:
    - `cv.md` — the tailored CV
    - `cover_letter.md` — the cover letter
+
+   Each file must be **plain, clean markdown — the file IS the finished
+   document**. Never write tool-call scaffolding, XML/HTML tags (`</content>`,
+   `</invoke>`, `</output>`), or a code-fence wrapper around the whole file. After
+   writing, sanity-check that the last line is real CV/letter content, not a tag.
 
 **Tailoring the CV** — you are *reordering, selecting, and rephrasing* from
 `master_cv.md`, never inventing:

@@ -14,16 +14,36 @@ roles:
   - Data Science Intern
   - Machine Learning Intern
   - Computer Vision Werkstudent
+  - Werkstudent Data Analyst
 
 # Where to search. Use German city names; "remote" maps to home-office jobs.
 locations:
   - Mannheim
   - Heidelberg
   - Frankfurt
+  - Karlsruhe
+  - Berlin
   - remote
 
+# ---- SOURCES: which job boards to fetch from ----
+# Known: bundesagentur (free, no key) · arbeitnow (free, no key) ·
+#        jsearch (RapidAPI = LinkedIn + Indeed + Glassdoor; needs JSEARCH_API_KEY).
+# jsearch auto-skips if the key isn't set, so it's safe to leave enabled.
+sources:
+  - bundesagentur
+  - arbeitnow
+  - jsearch
+
 # ---- fetch tuning (optional; CLI flags override these) ----
-radius_km: 50               # search radius around each city (umkreis)
+radius_km: 100              # search radius around each city (umkreis)
 results_per_page: 25        # jobs per page
-max_pages: 2                # pages per (role x location) query
+max_pages: 5                # pages per (role x location) query
 published_within_days: 30   # only jobs posted within this many days
+
+# ---- jsearch (RapidAPI) options ----
+jsearch_country: de            # ISO country code
+jsearch_date_posted: month     # all | today | 3days | week | month
+jsearch_num_pages: 1           # pages per (role x location); ~10 results each
+
+# ---- arbeitnow options ----
+arbeitnow_max_pages: 3         # feed pages to scan, then filter by roles/locations
