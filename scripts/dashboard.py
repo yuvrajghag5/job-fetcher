@@ -33,6 +33,23 @@ DEFAULT_OUT = os.path.join(SKILL_ROOT, "state", "dashboard.html")
 
 SENT = ("APPLIED", "REJECTED", "RESPONSE", "GHOSTED")
 
+PROFILE = os.path.join(SKILL_ROOT, "assets", "profile", "profile.yaml")
+
+
+def _display_name() -> str:
+    """Header name for the dashboard, read from the local (git-ignored) profile.
+    Falls back to a generic label so the shipped template carries no personal data."""
+    try:
+        with open(PROFILE, encoding="utf-8") as fh:
+            for line in fh:
+                if line.startswith("name:"):
+                    n = line.split(":", 1)[1].strip().strip('"\'')
+                    if n:
+                        return n
+    except OSError:
+        pass
+    return "Job Applications"
+
 
 def _applied_on(conn, r) -> str:
     """When the application was actually sent. For imported history that is the real
@@ -86,6 +103,7 @@ def generate(db_path: str | None = None, out: str | None = None,
         html = fh.read()
     html = html.replace("__DATA__", json.dumps(recs, ensure_ascii=False))
     html = html.replace("__TODAY__", today)
+    html = html.replace("__NAME__", _display_name())
 
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     with open(out, "w", encoding="utf-8") as fh:
