@@ -242,4 +242,4 @@ für Arbeit. Respect their terms and keep request volumes reasonable.
 
 ## License
 
-Add your license of choice (e.g. MIT).
+[MIT](LICENSE) © 2026 Yuvraj.
