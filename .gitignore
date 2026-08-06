@@ -13,3 +13,6 @@ state/
 assets/profile/profile.yaml
 assets/profile/master_cv.md
 applications/
+
+# generated dashboard data dump (personal application history)
+dashboard_data.json

@@ -4,41 +4,70 @@
 #  fetch.py runs one query per (role x location).
 # ============================================================================
 
-# Job titles / keywords to search for.
+# Job titles / keywords to search for. Broadened to all tech-adjacent Werkstudent/
+# intern roles the candidate can genuinely do (data, ML/AI, software, BI, cloud).
 roles:
   - Werkstudent Data Science
   - Werkstudent Machine Learning
   - Werkstudent Artificial Intelligence
   - Werkstudent Data Engineering
+  - Werkstudent Data Analyst
+  - Werkstudent Business Intelligence
+  - Werkstudent Software Entwicklung
+  - Werkstudent Python
+  - Werkstudent Backend
+  - Werkstudent IT
+  - Werkstudent Cloud
+  - Werkstudent Computer Vision
   - Working Student AI Engineer
+  - Working Student Software Engineer
   - Data Science Intern
   - Machine Learning Intern
-  - Computer Vision Werkstudent
-  - Werkstudent Data Analyst
+  - Praktikum Data Science
+  - Werkstudent Informatik
+  - Werkstudent Softwareentwicklung
+  - Werkstudent NLP
+  - Werkstudent MLOps
+  - Werkstudent Automatisierung
+  - Praktikum Künstliche Intelligenz
+  - Praktikum Informatik
+  - Working Student Data Analyst
 
 # Where to search. Use German city names; "remote" maps to home-office jobs.
 locations:
   - Mannheim
   - Heidelberg
-  - Frankfurt
   - Karlsruhe
+  - Ludwigshafen
+  - Darmstadt
+  - Frankfurt
+  - Stuttgart
   - Berlin
+  - München
+  - Köln
+  - Hamburg
+  - Düsseldorf
+  - Nürnberg
+  - Leipzig
   - remote
 
 # ---- SOURCES: which job boards to fetch from ----
 # Known: bundesagentur (free, no key) · arbeitnow (free, no key) ·
-#        jsearch (RapidAPI = LinkedIn + Indeed + Glassdoor; needs JSEARCH_API_KEY).
-# jsearch auto-skips if the key isn't set, so it's safe to leave enabled.
+#        jsearch (RapidAPI = LinkedIn + Indeed + Glassdoor; needs JSEARCH_API_KEY) ·
+#        adzuna (aggregator, good DE coverage; needs ADZUNA_APP_ID + ADZUNA_APP_KEY).
+# Keyed sources auto-skip if their key isn't set, so they're safe to leave enabled.
+# The same posting arriving from two boards is de-duplicated automatically.
 sources:
   - bundesagentur
   - arbeitnow
   - jsearch
+  - adzuna
 
 # ---- fetch tuning (optional; CLI flags override these) ----
 radius_km: 100              # search radius around each city (umkreis)
 results_per_page: 25        # jobs per page
 max_pages: 5                # pages per (role x location) query
-published_within_days: 30   # only jobs posted within this many days
+published_within_days: 45   # only jobs posted within this many days
 
 # ---- jsearch (RapidAPI) options ----
 jsearch_country: de            # ISO country code
@@ -47,3 +76,8 @@ jsearch_num_pages: 1           # pages per (role x location); ~10 results each
 
 # ---- arbeitnow options ----
 arbeitnow_max_pages: 3         # feed pages to scan, then filter by roles/locations
+
+# ---- adzuna options (needs ADZUNA_APP_ID + ADZUNA_APP_KEY) ----
+adzuna_country: de             # ISO country code (adzuna endpoint segment)
+adzuna_results_per_page: 25    # jobs per page
+adzuna_max_pages: 2            # pages per (role x location) query

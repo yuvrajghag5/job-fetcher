@@ -9,6 +9,7 @@ Status lifecycle (see VALID_TRANSITIONS):
     NEW -> RANKED -> APPROVED -> TAILORED -> APPLIED -> RESPONSE
                   \-> SKIPPED                        \-> REJECTED
                                                      \-> GHOSTED
+    (NEW / RANKED / APPROVED / TAILORED) -> EXPIRED   # posting aged out / closed
 
   NEW       just fetched, not yet scored by Claude
   RANKED    Claude scored it (score + reasons stored)
@@ -19,19 +20,23 @@ Status lifecycle (see VALID_TRANSITIONS):
   RESPONSE  employer replied / interview (terminal-ish)
   REJECTED  employer rejected after applying (terminal)
   GHOSTED   no reply after applying (terminal)
+  EXPIRED   aged past the freshness cutoff before being applied to (terminal)
 
 Standalone CLI (for testing):
     python db.py init                    # create the database
     python db.py list [STATUS]           # list jobs, optionally by status
     python db.py show <job_id>           # dump one job
     python db.py set-status <id> STATUS  # force a transition (validated)
+    python db.py expire [--days N]       # retire stale pre-apply jobs -> EXPIRED
     python db.py stats                   # counts per status
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
+import re
 import sqlite3
 import sys
 from datetime import datetime, timezone
@@ -52,19 +57,25 @@ APPLIED = "APPLIED"
 RESPONSE = "RESPONSE"
 REJECTED = "REJECTED"
 GHOSTED = "GHOSTED"
+EXPIRED = "EXPIRED"
 
-STATUSES = [NEW, RANKED, APPROVED, SKIPPED, TAILORED, APPLIED, RESPONSE, REJECTED, GHOSTED]
+STATUSES = [NEW, RANKED, APPROVED, SKIPPED, TAILORED, APPLIED,
+            RESPONSE, REJECTED, GHOSTED, EXPIRED]
+
+# Statuses a job can still expire from (it hasn't been applied to yet).
+EXPIRABLE = [NEW, RANKED, APPROVED, TAILORED]
 
 VALID_TRANSITIONS = {
-    NEW: [RANKED],
-    RANKED: [APPROVED, SKIPPED],
-    APPROVED: [TAILORED, SKIPPED],
+    NEW: [RANKED, EXPIRED],
+    RANKED: [APPROVED, SKIPPED, EXPIRED],
+    APPROVED: [TAILORED, SKIPPED, EXPIRED],
     SKIPPED: [],
-    TAILORED: [APPLIED, SKIPPED],
+    TAILORED: [APPLIED, SKIPPED, EXPIRED],
     APPLIED: [RESPONSE, REJECTED, GHOSTED],
     RESPONSE: [],
     REJECTED: [],
     GHOSTED: [],
+    EXPIRED: [],
 }
 
 
@@ -74,6 +85,54 @@ class TransitionError(ValueError):
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def age_days(iso: str | None) -> int | None:
+    """Whole days between an ISO timestamp (or YYYY-MM-DD) and now (UTC)."""
+    if not iso:
+        return None
+    stamp = iso[:19] if "T" in iso else iso[:10]
+    for fmt in ("%Y-%m-%dT%H:%M:%S", "%Y-%m-%d"):
+        try:
+            dt = datetime.strptime(stamp, fmt).replace(tzinfo=timezone.utc)
+            return (datetime.now(timezone.utc) - dt).days
+        except ValueError:
+            continue
+    return None
+
+
+# --- source-independent fingerprint (cross-source dedup) -------------------
+# The UNIQUE `hash` catches exact repeats within a source; the `fingerprint`
+# catches the SAME posting arriving from different boards (Bundesagentur vs
+# LinkedIn vs Arbeitnow), which have different `source`, company suffixes and
+# location strings. We normalize those away and key on company + title + city.
+
+# gender/diversity markers: (m/w/d), w/m/d, m/f/x, (m/w/d/i) ...
+_GENDER_RE = re.compile(r"\(?\s*[mwfdxin](\s*/\s*[mwfdxin])+\s*\)?", re.IGNORECASE)
+# common German/English legal-entity suffixes and filler on company names
+_LEGAL_RE = re.compile(
+    r"\b(gmbh|mbh|ag|se|kgaa|kg|ohg|ug|e\.?\s?v|co|inc|ltd|llc|plc|group|"
+    r"holding|deutschland|germany|international)\b",
+    re.IGNORECASE,
+)
+
+
+def _norm(s: str | None) -> str:
+    s = (s or "").lower()
+    s = _GENDER_RE.sub(" ", s)
+    s = re.sub(r"[^a-z0-9äöüß]+", " ", s)          # drop punctuation
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def job_fingerprint(company: str | None, title: str | None,
+                    location: str | None) -> str:
+    """A source-independent dedup key. Empty string when too little to match on."""
+    comp = _norm(_LEGAL_RE.sub(" ", company or ""))
+    ttl = _norm(title)
+    city = _norm((location or "").split(",")[0])   # first token = city
+    if not ttl or (not comp and not city):
+        return ""                                   # not enough signal — don't dedup
+    return hashlib.sha256(f"{comp}|{ttl}|{city}".encode("utf-8")).hexdigest()
 
 
 # --- connection & schema ---------------------------------------------------
@@ -92,6 +151,7 @@ def init_db(conn: sqlite3.Connection) -> None:
         CREATE TABLE IF NOT EXISTS jobs (
             id            INTEGER PRIMARY KEY AUTOINCREMENT,
             hash          TEXT NOT NULL UNIQUE,   -- dedup: source+company+title+location
+            fingerprint   TEXT,                   -- source-independent dedup key
             source        TEXT NOT NULL,          -- e.g. 'bundesagentur'
             external_id   TEXT,                   -- id from the source, if any
             title         TEXT NOT NULL,
@@ -125,6 +185,30 @@ def init_db(conn: sqlite3.Connection) -> None:
         """
     )
     conn.commit()
+    _migrate(conn)
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Additive migrations for databases created before a column existed."""
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(jobs)").fetchall()}
+    if "fingerprint" not in cols:
+        conn.execute("ALTER TABLE jobs ADD COLUMN fingerprint TEXT")
+        conn.commit()
+    # index is created here (not in the CREATE script) so it can't run before the
+    # column exists on a database migrated up from an older schema.
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_jobs_fingerprint ON jobs(fingerprint)")
+    conn.commit()
+    # backfill any rows still missing a fingerprint (new column, or old inserts)
+    rows = conn.execute(
+        "SELECT id, company, title, location FROM jobs WHERE fingerprint IS NULL"
+    ).fetchall()
+    if rows:
+        for r in rows:
+            conn.execute(
+                "UPDATE jobs SET fingerprint = ? WHERE id = ?",
+                (job_fingerprint(r["company"], r["title"], r["location"]), r["id"]),
+            )
+        conn.commit()
 
 
 # --- writes ----------------------------------------------------------------
@@ -132,24 +216,36 @@ def init_db(conn: sqlite3.Connection) -> None:
 def insert_job(conn: sqlite3.Connection, job: dict) -> tuple[int | None, bool]:
     """Insert a normalized job dict. Returns (job_id, inserted?).
 
-    Dedup is enforced by the UNIQUE hash column; a duplicate is a no-op that
-    returns (existing_id, False). Expected keys: hash, source, title (required);
-    external_id, company, location, url, description, posted_date, query_role,
-    raw_json (optional).
+    Dedup happens at two levels: a source-independent `fingerprint` catches the
+    same posting arriving from different boards, and the UNIQUE `hash` catches
+    exact repeats. Either match is a no-op returning (existing_id, False).
+    Expected keys: hash, source, title (required); external_id, company,
+    location, url, description, posted_date, query_role, raw_json (optional).
     """
     ts = now_iso()
+    fp = job.get("fingerprint") or job_fingerprint(
+        job.get("company"), job.get("title"), job.get("location"))
+
+    # cross-source dedup: same posting from another board is already stored
+    if fp:
+        row = conn.execute(
+            "SELECT id FROM jobs WHERE fingerprint = ? LIMIT 1", (fp,)).fetchone()
+        if row:
+            return row["id"], False
+
     try:
         cur = conn.execute(
             """
-            INSERT INTO jobs (hash, source, external_id, title, company, location,
-                              url, description, posted_date, query_role, raw_json,
-                              status, fetched_at, updated_at)
-            VALUES (:hash, :source, :external_id, :title, :company, :location,
-                    :url, :description, :posted_date, :query_role, :raw_json,
-                    'NEW', :ts, :ts)
+            INSERT INTO jobs (hash, fingerprint, source, external_id, title, company,
+                              location, url, description, posted_date, query_role,
+                              raw_json, status, fetched_at, updated_at)
+            VALUES (:hash, :fingerprint, :source, :external_id, :title, :company,
+                    :location, :url, :description, :posted_date, :query_role,
+                    :raw_json, 'NEW', :ts, :ts)
             """,
             {
                 "hash": job["hash"],
+                "fingerprint": fp or None,
                 "source": job["source"],
                 "external_id": job.get("external_id"),
                 "title": job["title"],
@@ -195,6 +291,32 @@ def set_status(conn: sqlite3.Connection, job_id: int, to_status: str,
         (job_id, current, to_status, note, ts),
     )
     conn.commit()
+    # Option A: keep state/dashboard.html current on every meaningful write. Only the
+    # statuses the dashboard renders (or that remove a rendered row) trigger a rebuild,
+    # so RANKED/APPROVED churn during ranking loops stays cheap.
+    if to_status in DASHBOARD_REFRESH_ON:
+        refresh_dashboard()
+
+
+# Statuses whose transition changes what the dashboard shows (TAILORED + sent), or
+# removes an already-shown row (EXPIRED/SKIPPED from TAILORED). RANKED/APPROVED/NEW
+# are not rendered, so they never trigger a rebuild.
+DASHBOARD_REFRESH_ON = {TAILORED, APPLIED, RESPONSE, REJECTED, GHOSTED, EXPIRED, SKIPPED}
+
+
+def refresh_dashboard(db_path: str = DEFAULT_DB_PATH) -> None:
+    """Regenerate state/dashboard.html from the tracker. Best-effort: a dashboard
+    failure must never break a tracker write. Set JOBFETCHER_NO_DASHBOARD=1 to skip
+    (e.g. bulk imports)."""
+    if os.environ.get("JOBFETCHER_NO_DASHBOARD"):
+        return
+    try:
+        import dashboard  # lazy import avoids a circular import at module load
+        stats = dashboard.generate(db_path=db_path, quiet=True)
+        print(f"  ↳ dashboard.html refreshed "
+              f"({stats['sent']} sent, {stats['tailored']} tailored)", file=sys.stderr)
+    except Exception as e:  # noqa: BLE001 - never let this break the write
+        print(f"  (dashboard auto-refresh skipped: {e})", file=sys.stderr)
 
 
 def set_score(conn: sqlite3.Connection, job_id: int, score: int,
@@ -209,6 +331,26 @@ def set_score(conn: sqlite3.Connection, job_id: int, score: int,
         cur = conn.execute("SELECT status FROM jobs WHERE id = ?", (job_id,)).fetchone()
         if cur and cur["status"] == NEW:
             set_status(conn, job_id, RANKED, note="scored")
+
+
+def expire_stale(conn: sqlite3.Connection, days: int) -> list[int]:
+    """Retire not-yet-applied jobs older than `days` (by fetched_at) -> EXPIRED.
+
+    Only touches EXPIRABLE statuses (NEW/RANKED/APPROVED/TAILORED); applied jobs
+    and terminal ones are left alone. Returns the ids expired.
+    """
+    placeholders = ",".join("?" for _ in EXPIRABLE)
+    rows = conn.execute(
+        f"SELECT id, fetched_at FROM jobs WHERE status IN ({placeholders})",
+        EXPIRABLE,
+    ).fetchall()
+    expired: list[int] = []
+    for r in rows:
+        a = age_days(r["fetched_at"])
+        if a is not None and a >= days:
+            set_status(conn, r["id"], EXPIRED, note=f"auto-expired ({a}d old)")
+            expired.append(r["id"])
+    return expired
 
 
 def add_note(conn: sqlite3.Connection, job_id: int, note: str) -> None:
@@ -268,6 +410,9 @@ def main(argv: list[str]) -> int:
     p_set.add_argument("status", choices=STATUSES)
     p_set.add_argument("--force", action="store_true")
     p_set.add_argument("--note")
+    p_exp = sub.add_parser("expire", help="retire stale pre-apply jobs -> EXPIRED")
+    p_exp.add_argument("--days", type=int, default=30,
+                       help="expire not-yet-applied jobs fetched >= N days ago (default 30)")
     sub.add_parser("stats", help="counts per status")
 
     args = ap.parse_args(argv)
@@ -298,6 +443,14 @@ def main(argv: list[str]) -> int:
         except TransitionError as e:
             print(f"error: {e}", file=sys.stderr)
             return 1
+    elif args.cmd == "expire":
+        init_db(conn)
+        ids = expire_stale(conn, args.days)
+        if ids:
+            print(f"expired {len(ids)} stale job(s) (>= {args.days}d): "
+                  + ", ".join(str(i) for i in ids))
+        else:
+            print(f"nothing to expire (no pre-apply jobs >= {args.days}d old)")
     elif args.cmd == "stats":
         init_db(conn)
         counts = status_counts(conn)

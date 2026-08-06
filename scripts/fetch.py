@@ -39,6 +39,12 @@ from typing import Iterable, Iterator
 
 import requests
 import yaml
+from requests.adapters import HTTPAdapter
+
+try:                                            # urllib3 ships with requests
+    from urllib3.util.retry import Retry
+except Exception:                               # pragma: no cover
+    Retry = None
 
 # make db.py importable no matter the CWD
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -87,6 +93,10 @@ JSEARCH_HOST = "jsearch.p.rapidapi.com"
 # Arbeitnow — free, no key. A rolling job-board feed (German/EU + remote) we filter
 # client-side against the configured roles/locations.
 ARBEITNOW_URL = "https://www.arbeitnow.com/api/job-board-api"
+
+# Adzuna — aggregator with real German coverage. Free tier needs an app id + key
+# (ADZUNA_APP_ID / ADZUNA_APP_KEY); the source skips itself if either is unset.
+ADZUNA_URL = "https://api.adzuna.com/v1/api/jobs/{country}/search/{page}"
 
 # locations that mean "no fixed place, work from home" -> query via arbeitszeit=ho
 REMOTE_ALIASES = {"remote", "homeoffice", "home office", "home-office", "telearbeit"}
@@ -142,6 +152,29 @@ def load_search_config(path: str = SEARCH_CONFIG_PATH) -> dict:
 def job_hash(source: str, company: str, title: str, location: str) -> str:
     raw = "|".join((source, company or "", title or "", location or "")).lower()
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def make_session(*, retries: int = 3, backoff: float = 0.6) -> requests.Session:
+    """A requests Session that retries transient failures with exponential backoff.
+
+    Retries on 429 and 5xx, honoring a Retry-After header, so one throttle or
+    blip no longer drops an entire source page. Falls back to a plain session if
+    urllib3's Retry is unavailable.
+    """
+    session = requests.Session()
+    if Retry is not None:
+        retry = Retry(
+            total=retries, connect=retries, read=retries, status=retries,
+            backoff_factor=backoff,
+            status_forcelist=(429, 500, 502, 503, 504),
+            allowed_methods=frozenset(["GET"]),
+            respect_retry_after_header=True,
+            raise_on_status=False,
+        )
+        adapter = HTTPAdapter(max_retries=retry)
+        session.mount("https://", adapter)
+        session.mount("http://", adapter)
+    return session
 
 
 # --- source: Bundesagentur fuer Arbeit -------------------------------------
@@ -343,6 +376,76 @@ def source_arbeitnow(roles, locations, *, session, settings):
             time.sleep(sleep)
 
 
+# --- source: Adzuna (aggregator; free app_id + app_key) --------------------
+
+def normalize_adzuna(it: dict, *, query_role: str) -> dict:
+    location = (it.get("location") or {}).get("display_name") or ""
+    company = (it.get("company") or {}).get("display_name")
+    posted = (it.get("created") or "")[:10] or None
+    meta = {k: it.get(k) for k in ("contract_time", "contract_type")}
+    meta["category"] = (it.get("category") or {}).get("label")
+    return {
+        "source": "adzuna",
+        "external_id": str(it.get("id") or ""),
+        "title": it.get("title") or "(untitled)",
+        "company": company,
+        "location": location,
+        "url": it.get("redirect_url"),
+        "posted_date": posted,
+        "description": _strip_html(it.get("description") or "") or None,
+        "query_role": query_role,
+        "raw_json": json.dumps(meta, ensure_ascii=False),
+    }
+
+
+def source_adzuna(roles, locations, *, session, settings):
+    app_id = os.environ.get("ADZUNA_APP_ID")
+    app_key = os.environ.get("ADZUNA_APP_KEY")
+    if not (app_id and app_key):
+        print("  [adzuna] skipped — set ADZUNA_APP_ID and ADZUNA_APP_KEY (free) to enable",
+              file=sys.stderr)
+        return
+    country = settings.get("adzuna_country", "de")
+    per_page = int(settings.get("adzuna_results_per_page", 25))
+    max_pages = int(settings.get("adzuna_max_pages", 2))
+    max_days = int(settings.get("veroeffentlicht_seit", 30))
+    sleep = settings.get("sleep", 0.3)
+    for role in roles:
+        for location in locations:
+            remote = location.strip().lower() in REMOTE_ALIASES
+            print(f"  [adzuna] {role!r} @ {location!r}")
+            for page in range(1, max_pages + 1):
+                params = {
+                    "app_id": app_id, "app_key": app_key,
+                    "what": role, "results_per_page": per_page,
+                    "max_days_old": max_days, "content-type": "application/json",
+                }
+                if not remote:
+                    params["where"] = location
+                    params["distance"] = int(settings.get("umkreis", 50))
+                url = ADZUNA_URL.format(country=country, page=page)
+                try:
+                    resp = session.get(url, params=params, timeout=30)
+                except requests.RequestException as e:
+                    print(f"    ! adzuna request failed: {e}", file=sys.stderr)
+                    break
+                if resp.status_code != 200:
+                    print(f"    ! adzuna HTTP {resp.status_code} ({resp.text[:80]})",
+                          file=sys.stderr)
+                    break
+                results = resp.json().get("results") or []
+                if not results:
+                    break
+                for it in results:
+                    yield normalize_adzuna(it, query_role=role)
+                if len(results) < per_page:
+                    break
+                if sleep:
+                    time.sleep(sleep)
+            if sleep:
+                time.sleep(sleep)
+
+
 # --- source: Bundesagentur (uniform wrapper over the per-query generator) -----
 
 def source_bundesagentur(roles, locations, *, session, settings):
@@ -365,6 +468,7 @@ SOURCE_ITERATORS = {
     "bundesagentur": source_bundesagentur,
     "jsearch": source_jsearch,
     "arbeitnow": source_arbeitnow,
+    "adzuna": source_adzuna,
 }
 # sources whose items arrive WITHOUT a description -> enriched after insert
 DESCRIPTION_FETCHERS = {
@@ -383,7 +487,7 @@ def run(profile: dict, *, db_path: str, settings: dict, enabled_sources: list[st
         return {"seen": 0, "inserted": 0, "duplicate": 0, "per_source": {}}
     enabled_sources = enabled_sources or ["bundesagentur"]
 
-    session = requests.Session()
+    session = make_session()
     conn = None if dry_run else db.connect(db_path)
     if conn is not None:
         db.init_db(conn)
@@ -479,6 +583,10 @@ def main(argv: list[str]) -> int:
         "jsearch_num_pages": cfg.get("jsearch_num_pages", 1),
         # arbeitnow
         "arbeitnow_max_pages": cfg.get("arbeitnow_max_pages", 3),
+        # adzuna (RapidAPI-free aggregator; needs ADZUNA_APP_ID + ADZUNA_APP_KEY)
+        "adzuna_country": cfg.get("adzuna_country", "de"),
+        "adzuna_results_per_page": cfg.get("adzuna_results_per_page", 25),
+        "adzuna_max_pages": cfg.get("adzuna_max_pages", 2),
     }
 
     stats = run(

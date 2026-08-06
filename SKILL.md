@@ -9,12 +9,15 @@ description: >-
   "werkstudent", "working student", "internship", "Praktikum", "Bewerbung",
   "rank these jobs", "shortlist", "which jobs should I apply to", "tailor my CV",
   "tailor my resume", "tailor a cover letter", "apply to this", or asks about the
-  status / outcomes of their applications. Claude ITSELF is the ranking and
-  tailoring model: it scores each job for fit and writes a tailored CV + cover
-  letter in-context, grounded ONLY in the user's real profile under
+  status / outcomes of their applications. ALSO use it whenever the user PASTES a
+  job description (e.g. copied from LinkedIn, StepStone, Indeed or Xing) — those
+  portals cannot be fetched automatically, so the user supplies the JD and it
+  enters the same pipeline via scripts/add_job.py (see step 1b). Claude ITSELF is
+  the ranking and tailoring model: it scores each job for fit and writes a tailored
+  CV + cover letter in-context, grounded ONLY in the user's real profile under
   assets/profile/ — never fabricating experience the user lacks. Deterministic
-  steps (fetching from the Bundesagentur für Arbeit API, dedup, SQLite storage,
-  status tracking) run via scripts/. The loop is human-in-the-loop and resumable
+  steps (fetching from the Bundesagentur für Arbeit API, manual JD intake, dedup,
+  SQLite storage, status tracking) run via scripts/. The loop is human-in-the-loop and resumable
   via SQLite: it PAUSES for the user to approve the shortlist and to apply
   manually before advancing to the next job.
 ---
@@ -41,14 +44,35 @@ API.
 - `assets/profile/master_cv.md` — the full CV. Tailoring rewrites **from** this;
   never invent content not traceable to it.
 - `scripts/db.py` — SQLite schema + status state machine (single source of truth).
-- `scripts/fetch.py` — Bundesagentur für Arbeit Jobsuche API → normalize → dedup → insert.
+  Also does two-level dedup (exact + source-independent fingerprint) and job expiry.
+- `scripts/fetch.py` — multi-source fetch → normalize → dedup → insert, with retry/
+  backoff. Sources: bundesagentur, arbeitnow (free) · jsearch, adzuna (env-keyed).
+- `scripts/add_job.py` — **manual intake**: add a job from a job description the user
+  pastes (LinkedIn · StepStone · Indeed · Xing). Those portals cannot be fetched, so
+  the user supplies the JD and the job joins the normal pipeline. See step 1b.
+- `scripts/insights.py` — pipeline health: funnel, stall detector, score
+  distribution, staleness, source ROI, outcome rates. Run it to see where the loop is.
+- `scripts/ats_check.py` — keyword check, two honest numbers: **self-coverage** (do
+  the candidate's real skills that the posting asks for actually appear on the tailored
+  `cv.md`? — the under-sell guard) and **JD-fit** (of the hard skills the posting names,
+  how many the candidate has). Never invents skills. Folds German umlauts, recognises
+  on-domain narrative German JDs (won't call them "off-domain"), flags low-confidence
+  scores built on 1–2 keywords, and with `--pdf <path>` checks the rendered PDF's parsed
+  text so skills a fancy layout silently drops are caught.
 - `scripts/track.py` — record application outcomes.
+- `scripts/dashboard.py` — generate the applications dashboard from the tracker into
+  `state/dashboard.html` by filling `references/dashboard_template.html`. Rerun to
+  refresh; publish the HTML as an Artifact. Never hand-write a dashboard.
 - `scripts/md2pdf.py` — convert a tailored `.md` to a styled PDF (Chrome/Edge headless; no extra deps).
+- `references/cv_template.md` — **the canonical CV structure every tailored `cv.md` must follow** (section order, letterhead shape, ATS rules). Fill it in; never restructure it.
+- `references/cover_letter_template.md` — **the canonical cover-letter structure every tailored `cover_letter.md` must follow** (sender/recipient/Betreff/3 body paras/closing). Fill it in; never restructure it.
+- `references/dashboard_template.html` — **the canonical applications dashboard**; `scripts/dashboard.py` fills its `__DATA__`/`__TODAY__` tokens. Follow it; don't build a dashboard from scratch.
 - `references/german_cv.md` — German-market CV + cover-letter conventions.
 
 State lives in `state/jobs.db`. Status lifecycle:
 `NEW → RANKED → APPROVED → TAILORED → APPLIED → RESPONSE/REJECTED/GHOSTED`
-(plus `SKIPPED` when the user rejects a job at review).
+(plus `SKIPPED` when the user rejects a job at review, and `EXPIRED` when a
+pre-apply job ages past the freshness cutoff — `python scripts/db.py expire --days 30`).
 
 ## Interaction style — be concise, not chatty
 
@@ -71,11 +95,52 @@ This skill runs a lot of mechanical steps. Keep the conversation tight:
 Run these in order. **Respect the two PAUSE points** — do not steamroll past the
 user.
 
-### 1. FETCH  *(script)*
+### 1. INTAKE — two paths into the pipeline
+
+Jobs enter the tracker either **auto-fetched (1a)** or **pasted by the user (1b)**.
+Both land as `NEW` and flow through the identical loop from step 2 onward.
+
+#### 1a. FETCH — auto sources  *(script)*
 Run `python scripts/fetch.py` (it reads `roles`/`locations`/`sources` from
 `search_config.yaml`, dedups across sources, and inserts NEW jobs). Report how
 many new jobs landed, per source. To retarget the search, edit
 `search_config.yaml` — no code changes.
+
+**Source reliability — learned the hard way, do not ignore:**
+- ✅ **bundesagentur** and **arbeitnow** are the ONLY auto sources that produce
+  applyable postings. Every successful application has come from these.
+- ❌ **Aggregators** (jsearch, RapidJob, JobTeaser, SimplyHired, bebee,
+  RemoteRocketship) yield dead links, login walls and expired postings — they have
+  produced **zero** applications. Prefer `--source bundesagentur --source arbeitnow`.
+- **When the pool dries up, broaden the search TERMS, not the page depth.** Deeper
+  paging returns duplicates (~95% dupe rate); adding roles/cities to
+  `search_config.yaml` surfaces genuinely new jobs.
+
+#### 1b. PASTE-IN — LinkedIn · StepStone · Indeed · Xing  *(user + script)*
+These portals carry many of the best roles but **cannot be fetched** (their terms
+forbid scraping, they gate content behind logins, and they render listings via
+JavaScript). So the **user is the fetcher** for them: they open the posting and
+paste the job description into the chat.
+
+When the user pastes a JD, write it to a temp file and run:
+
+```bash
+python scripts/add_job.py --company "<Company>" --title "<Exact job title>" \
+  --location "<City>" --portal linkedin|stepstone|indeed|xing \
+  --url "<posting URL>" --description-file <tmpfile>
+```
+
+It stores the job as `source=manual-<portal>`, status `NEW`, and prints the job id.
+The source-independent fingerprint means a job we already auto-fetched is detected
+as a duplicate rather than added twice. **Then continue at step 2 (RANK) exactly as
+with a fetched job** — same rubric, same German-requirement screening, same
+tailoring, same tracking. If the user pastes a JD without saying the company/title,
+extract them from the JD text rather than asking.
+
+Optionally retire stale leftovers first with `python scripts/db.py expire --days 30`
+(moves not-yet-applied jobs older than N days to `EXPIRED`). At any point,
+`python scripts/insights.py` shows the whole pipeline — the fastest way to see if
+good jobs are piling up unactioned.
 
 ### 2. RANK  *(you, in-context)*
 
@@ -159,35 +224,50 @@ Work the `APPROVED` queue **one job at a time, highest score first**
 (`python scripts/db.py list APPROVED`). For the single job you pick:
 
 1. Read the posting (`python scripts/db.py show <id>` — use the `description`),
-   `assets/profile/master_cv.md`, and `references/german_cv.md` for conventions.
+   `assets/profile/master_cv.md`, `references/cv_template.md` (the required CV
+   structure), and `references/german_cv.md` for conventions.
 2. Write two files into `applications/<id>/`:
-   - `cv.md` — the tailored CV
-   - `cover_letter.md` — the cover letter
+   - `cv.md` — the tailored CV, built by filling in `references/cv_template.md`.
+     **Follow that template exactly**: same section order (Skills → Projects →
+     Education → Certifications — NO Summary section), same letterhead shape.
+     Replace every `{{placeholder}}` and delete every `<!-- comment -->` — the
+     finished file must contain neither.
+   - `cover_letter.md` — the cover letter, built by filling in
+     `references/cover_letter_template.md`. **Follow that template exactly**: same
+     block order (sender → recipient → date → **Betreff** → salutation → 3 body
+     paragraphs → closing). Replace every `{{placeholder}}` and delete every
+     `<!-- comment -->`.
 
    Each file must be **plain, clean markdown — the file IS the finished
    document**. Never write tool-call scaffolding, XML/HTML tags (`</content>`,
    `</invoke>`, `</output>`), or a code-fence wrapper around the whole file. After
    writing, sanity-check that the last line is real CV/letter content, not a tag.
 
-**Tailoring the CV** — you are *reordering, selecting, and rephrasing* from
-`master_cv.md`, never inventing:
-- Lead with a 2–3 line summary rewritten to mirror this role's language.
-- Put the **2–4 most relevant projects first**; drop projects irrelevant to this
-  posting. (For an LLM/AI role → AI-CEO, University AI Copilot, RADE; for CV →
-  Grain-Gain, Annotator; for data engineering → ETL/ELT, F1.)
+**Tailoring the CV** — fill `references/cv_template.md`; the rules below are baked
+into it. You are *reordering, selecting, and rephrasing* from `master_cv.md`,
+never inventing:
+- **No Summary section.** The CV opens at Skills, right after the contact line.
+- **Include ALL projects** from `master_cv.md` — do not drop any. Order them
+  most-relevant-to-this-posting first and rephrase each one's angle toward the
+  role, but the full project list must appear.
 - Reorder the skills so the posting's required skills that the candidate
   **genuinely has** appear first. Mirror the posting's exact keywords **only when
   they are true** (ATS matching), e.g. write "scikit-learn" if the posting says
   scikit-learn and the candidate lists it.
 - Keep Education and Certifications intact.
+- **Dashes:** never use an em-dash or en-dash anywhere — always a plain hyphen (-),
+  including project titles, date ranges and the language line.
+- The contact line always includes **GitHub and LinkedIn**.
 - **ATS-friendly formatting:** plain markdown headings, normal bullet lists, no
-  tables, no columns, no images, standard section names (Summary, Skills,
-  Experience/Projects, Education, Certifications). One–two pages.
+  tables, no columns, no images. **Length: exactly two full pages** — render with
+  md2pdf and check the page count; tune bullets/wording so page two is filled and
+  nothing spills to a third page.
 - **Never fabricate.** If the posting wants a skill the candidate lacks, do not
   claim it — foreground the closest *real* strength instead. If a must-have is
   genuinely missing, tell the user in your summary rather than papering over it.
 
-**Cover letter** — short (≈180–250 words, one page), specific to *this* company
+**Cover letter** — fill `references/cover_letter_template.md`; the rules below are
+baked into it. Short (≈180–250 words, one page), specific to *this* company
 and role: name the company, connect 1–2 real projects to what they do, state
 Werkstudent/availability and English C2 / German A1 honestly. Follow
 `references/german_cv.md` for German-market norms (contact block, date/place
@@ -195,7 +275,14 @@ line, formal greeting/closing). Default to **English**; if the posting explicitl
 requires German, still draft in English and **flag** that a German version is
 needed — do not machine-write fluent German the candidate can't back up.
 
-3. Mark it tailored: `python scripts/db.py set-status <id> TAILORED`.
+3. **Check ATS coverage** before finalizing:
+   `python scripts/ats_check.py <id>` (add `--pdf applications/<id>/cv.pdf` once the PDF
+   exists). Read **self-coverage**: if something in the **MISSING** line is genuinely
+   true, add it back to `cv.md`. Read **JD-fit** as a competitiveness signal, not a gate —
+   the **gaps** line behind it (posting asks, not in profile) is for awareness only, never
+   fabricate it onto the CV. A `--pdf` warning that a skill was dropped, or that the text
+   looks truncated, means the PDF layout isn't ATS-parseable — fix the layout, not the words.
+4. Mark it tailored: `python scripts/db.py set-status <id> TAILORED`.
 
 **Optional — export PDFs.** If the user wants PDFs (many portals require them),
 convert each file. Write body paragraphs as single lines in the `.md` so they
@@ -210,14 +297,29 @@ For a German-market employer, also offer a German version (`cv_de.md`,
 `cover_letter_de.md`) following `references/german_cv.md` — but only draft German
 if the user asks; keep the honest A1 caveat.
 
-### 5. APPLY  *(user, then **PAUSE**)*
+### 5. APPLY  *(user applies; you hand off links + paths, then **PAUSE**)*
 
-Present a short summary of what you changed and the two file paths
-(`applications/<id>/cv.md`, `applications/<id>/cover_letter.md`), plus the job
-URL. Note any missing must-haves you found. **Then STOP and wait.** The user
-applies manually. Do **not** tailor the next `APPROVED` job until the user
-confirms they've applied (or asks for edits). This is a hard pause point — the
-loop is resumable, so it is always safe to stop here.
+**Do NOT drive a browser to apply.** The user tried assisted-browser apply and
+rejected it as slow and not worth it (the file-upload tool can't reach generated
+files, and the final submit is his anyway). The handoff he wants, per job:
+
+1. One-line summary of what you tailored + any missing must-haves you flagged.
+2. **The apply URL.**
+3. **Both PDF paths as full, absolute, copy-pasteable Windows paths** — every time,
+   without being asked. Not a markdown link, not a repo-relative path, not "the two
+   PDFs in applications/<id>/". He opens them in a Windows file picker, so only the
+   full path is usable:
+   ```
+   C:\Users\yuvra\Desktop\UNI\job\job-fetcher\applications\<id>\cv.pdf
+   C:\Users\yuvra\Desktop\UNI\job\job-fetcher\applications\<id>\cover_letter.pdf
+   ```
+Then **STOP.** He applies himself and reports back ("applied to X", "X no longer
+available", or pastes a rejection). When he pastes a form question ("notice period?",
+"why did you apply?"), give a ready-to-paste answer grounded in `profile.yaml` /
+`master_cv.md`.
+
+**Hard rules:** never open a portal or fill a form on his behalf; never fabricate an
+answer to a form field — surface the gap instead. The loop is resumable.
 
 ### 6. TRACK  *(script)*
 
@@ -236,6 +338,26 @@ After recording, **return to step 4** for the next `APPROVED` job. Repeat until
 the `APPROVED` queue is empty, then offer to FETCH again. Because all state is in
 `state/jobs.db`, you can resume any time: `APPROVED` = queued to tailor,
 `TAILORED` = written and waiting to apply, `APPLIED` = waiting on an outcome.
+
+### Dashboard  *(script + Artifact)*
+When the user asks to see the dashboard, run `python scripts/dashboard.py` (it fills
+`references/dashboard_template.html` from the tracker into `state/dashboard.html`),
+then publish that HTML file as an Artifact. Rerun to refresh — never hand-write or
+hand-edit the dashboard. It headlines the pipeline numbers and keeps imported history
+(`external-*`) separate, so the figures can't be misread.
+
+## Reading the tracker (avoid a known mis-analysis)
+`state/jobs.db` mixes two very different kinds of row. Do not blend them:
+- **`external-*`** (`external-sheet`/`-gmail`/`-gmail-only`) = a ONE-TIME IMPORT of
+  the user's OWN application history (Google Sheet + Gmail), from **before this tool
+  existed**. Nothing fetches from them; they are unscored by design and skew old.
+  **Never** compare their rejection rate to fetch sources or suggest "stop pulling"
+  from them — they are read-only history.
+- **`manual-*`** = pasted JDs (primary channel). **`bundesagentur`/`arbeitnow`** =
+  reliable auto-fetch. **`jsearch`/aggregators** = dead links, 0 applications.
+A large `NEW` count is normal (we screen selectively, not rank-everything). The
+`TAILORED` list is NOT a "just send these" queue — check each row's `notes` (some are
+dead-ended or deliberately parked). `insights.py` already reports these correctly.
 
 ## Guardrails
 
