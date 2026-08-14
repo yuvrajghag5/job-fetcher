@@ -7,14 +7,16 @@ scripts (fetch.py, track.py) import from here so the schema lives in one place.
 Status lifecycle (see VALID_TRANSITIONS):
 
     NEW -> RANKED -> APPROVED -> TAILORED -> APPLIED -> RESPONSE
-                  \-> SKIPPED                        \-> REJECTED
-                                                     \-> GHOSTED
+       \       \-> SKIPPED                           \-> REJECTED
+        \-> SKIPPED_LOW_MATCH -> APPROVED             \-> GHOSTED
     (NEW / RANKED / APPROVED / TAILORED) -> EXPIRED   # posting aged out / closed
 
-  NEW       just fetched, not yet scored by Claude
-  RANKED    Claude scored it (score + reasons stored)
-  APPROVED  user approved it from the shortlist -> queue for tailoring
-  SKIPPED   user rejected it at review (off-ramp, terminal)
+  NEW               just fetched, not yet scored by Claude
+  RANKED            Claude scored it (score + reasons stored)
+  APPROVED          user approved it from the shortlist -> queue for tailoring
+  SKIPPED           user rejected it at review (off-ramp, terminal)
+  SKIPPED_LOW_MATCH auto-gated: deterministic match_score below min_match_score;
+                    parked with its Match Report (user may override -> APPROVED)
   TAILORED  cv.md + cover_letter.md written for it
   APPLIED   user applied manually
   RESPONSE  employer replied / interview (terminal-ish)
@@ -52,6 +54,7 @@ NEW = "NEW"
 RANKED = "RANKED"
 APPROVED = "APPROVED"
 SKIPPED = "SKIPPED"
+SKIPPED_LOW_MATCH = "SKIPPED_LOW_MATCH"
 TAILORED = "TAILORED"
 APPLIED = "APPLIED"
 RESPONSE = "RESPONSE"
@@ -59,17 +62,20 @@ REJECTED = "REJECTED"
 GHOSTED = "GHOSTED"
 EXPIRED = "EXPIRED"
 
-STATUSES = [NEW, RANKED, APPROVED, SKIPPED, TAILORED, APPLIED,
+STATUSES = [NEW, RANKED, APPROVED, SKIPPED, SKIPPED_LOW_MATCH, TAILORED, APPLIED,
             RESPONSE, REJECTED, GHOSTED, EXPIRED]
 
 # Statuses a job can still expire from (it hasn't been applied to yet).
 EXPIRABLE = [NEW, RANKED, APPROVED, TAILORED]
 
 VALID_TRANSITIONS = {
-    NEW: [RANKED, EXPIRED],
-    RANKED: [APPROVED, SKIPPED, EXPIRED],
+    NEW: [RANKED, EXPIRED, SKIPPED_LOW_MATCH],
+    RANKED: [APPROVED, SKIPPED, EXPIRED, SKIPPED_LOW_MATCH],
     APPROVED: [TAILORED, SKIPPED, EXPIRED],
     SKIPPED: [],
+    # low-match is an auto-gate, not a dead end: the user can still override it
+    # up to APPROVED after reading the Match Report, or let it expire.
+    SKIPPED_LOW_MATCH: [APPROVED, EXPIRED],
     TAILORED: [APPLIED, SKIPPED, EXPIRED],
     APPLIED: [RESPONSE, REJECTED, GHOSTED],
     RESPONSE: [],
@@ -163,8 +169,10 @@ def init_db(conn: sqlite3.Connection) -> None:
             query_role    TEXT,                   -- which target_role surfaced it
             raw_json      TEXT,                   -- full normalized source payload
             status        TEXT NOT NULL DEFAULT 'NEW',
-            score         INTEGER,                -- fit score 0-100 (set at RANKED)
+            score         INTEGER,                -- Claude's qualitative fit score 0-100 (RANKED)
             score_reasons TEXT,                   -- Claude's 2-4 reasons
+            match_score   INTEGER,                -- deterministic JD-overlap score 0-100 (gates)
+            match_report  TEXT,                   -- human-readable Match Report (markdown)
             notes         TEXT,                   -- free-form tracking notes
             fetched_at    TEXT NOT NULL,
             updated_at    TEXT NOT NULL
@@ -193,6 +201,13 @@ def _migrate(conn: sqlite3.Connection) -> None:
     cols = {r["name"] for r in conn.execute("PRAGMA table_info(jobs)").fetchall()}
     if "fingerprint" not in cols:
         conn.execute("ALTER TABLE jobs ADD COLUMN fingerprint TEXT")
+        conn.commit()
+    # deterministic match scoring + report (added with the accuracy overhaul)
+    if "match_score" not in cols:
+        conn.execute("ALTER TABLE jobs ADD COLUMN match_score INTEGER")
+        conn.commit()
+    if "match_report" not in cols:
+        conn.execute("ALTER TABLE jobs ADD COLUMN match_report TEXT")
         conn.commit()
     # index is created here (not in the CREATE script) so it can't run before the
     # column exists on a database migrated up from an older schema.
@@ -331,6 +346,28 @@ def set_score(conn: sqlite3.Connection, job_id: int, score: int,
         cur = conn.execute("SELECT status FROM jobs WHERE id = ?", (job_id,)).fetchone()
         if cur and cur["status"] == NEW:
             set_status(conn, job_id, RANKED, note="scored")
+
+
+def set_match(conn: sqlite3.Connection, job_id: int, match_score: int,
+              report: str) -> None:
+    """Store the deterministic match score + Match Report. Does NOT change status;
+    the caller decides whether to gate (SKIPPED_LOW_MATCH) or advance."""
+    conn.execute(
+        "UPDATE jobs SET match_score = ?, match_report = ?, updated_at = ? WHERE id = ?",
+        (match_score, report, now_iso(), job_id),
+    )
+    conn.commit()
+
+
+def count_transitions_today(conn: sqlite3.Connection, to_status: str) -> int:
+    """How many jobs entered `to_status` today (UTC) -- powers the daily cap."""
+    today = datetime.now(timezone.utc).date().isoformat()
+    row = conn.execute(
+        "SELECT COUNT(*) AS n FROM status_history "
+        "WHERE to_status = ? AND substr(changed_at, 1, 10) = ?",
+        (to_status, today),
+    ).fetchone()
+    return row["n"] if row else 0
 
 
 def expire_stale(conn: sqlite3.Connection, days: int) -> list[int]:

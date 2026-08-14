@@ -58,7 +58,12 @@ API.
   how many the candidate has). Never invents skills. Folds German umlauts, recognises
   on-domain narrative German JDs (won't call them "off-domain"), flags low-confidence
   scores built on 1–2 keywords, and with `--pdf <path>` checks the rendered PDF's parsed
-  text so skills a fancy layout silently drops are caught.
+  text so skills a fancy layout silently drops are caught. It also carries the two
+  deterministic gates (folded in here, not separate scripts): **`match <id>`** =
+  `score_match` (exact must-have/nice-to-have overlap + location fit → `match_score`,
+  Match Report, and auto-gate to `SKIPPED_LOW_MATCH` below `min_match_score`); and
+  **`verify <id>`** = `verify_no_fabrication` + ATS lint (every number/date/tech in the
+  tailored files must trace to `master_cv.md`; hard gate before `TAILORED`).
 - `scripts/track.py` — record application outcomes.
 - `scripts/dashboard.py` — generate the applications dashboard from the tracker into
   `state/dashboard.html` by filling `references/dashboard_template.html`. Rerun to
@@ -71,8 +76,10 @@ API.
 
 State lives in `state/jobs.db`. Status lifecycle:
 `NEW → RANKED → APPROVED → TAILORED → APPLIED → RESPONSE/REJECTED/GHOSTED`
-(plus `SKIPPED` when the user rejects a job at review, and `EXPIRED` when a
-pre-apply job ages past the freshness cutoff — `python scripts/db.py expire --days 30`).
+(plus `SKIPPED` when the user rejects a job at review, `SKIPPED_LOW_MATCH` when the
+deterministic match gate auto-parks a sub-threshold job (the user may override it
+→ `APPROVED`), and `EXPIRED` when a pre-apply job ages past the freshness cutoff —
+`python scripts/db.py expire --days 30`).
 
 ## Interaction style — be concise, not chatty
 
@@ -195,6 +202,26 @@ the **seniority / employment-type / visa / language** verdict — e.g.
 *"Strong ML match (Python, scikit-learn, PyTorch); but full-time permanent, not
 Werkstudent (hours conflict); German-language posting (A1 gap)."*
 
+**Then run the deterministic match gate — REQUIRED, and it is the authority:**
+
+```bash
+python scripts/ats_check.py match <id>      # add --dry-run to score without gating
+```
+
+This computes a **deterministic `match_score` (0–100)** by exact overlap of the JD's
+**must-haves / nice-to-haves** against skills the candidate **genuinely has**, plus a
+commute/remote **location fit** from `profile.yaml` `matching`. It writes a human-
+readable **Match Report** to `applications/<id>/match_report.md` and stores it. Rules:
+
+- It credits **exact skills only** — Flask ≠ FastAPI, MySQL ≠ PostgreSQL, JS ≠ TS.
+  Adjacencies are surfaced in the report as "adjacent (not counted)", never scored.
+- If `match_score` is below `matching.min_match_score` (default 65), the job is
+  **auto-queued `SKIPPED_LOW_MATCH`** with its Match Report — it does **not** proceed.
+  Do not override this silently; only the user may resurrect it (→ `APPROVED`).
+- Your qualitative rubric score above is context/color for the shortlist; the
+  **deterministic `match_score` is what gates**. When they disagree, trust the gate
+  and say so.
+
 ### 3. REVIEW  *(you → user, then **PAUSE**)*
 
 Show a shortlist of all `RANKED` jobs **sorted by score descending** as a table:
@@ -203,10 +230,12 @@ Show a shortlist of all `RANKED` jobs **sorted by score descending** as a table:
 #  Score  Title                                 Company              Location    Type         Why (one line)
 ```
 
-Include the job `id`, score, and a one-line reason (matched skills + main gap).
-Put a visual divider under score 60 so the user sees which you'd actually
-recommend. Then ask the user to **approve or reject by id** (e.g. "approve 6, 10;
-skip the rest").
+Include the job `id`, both scores (`match_score` and your rubric score), and a
+one-line reason (matched skills + main gap). Put a visual divider under
+`match_score` 65 (the gate) so the user sees which you'd actually recommend. List
+any `SKIPPED_LOW_MATCH` jobs **separately** as auto-gated, so the user can override
+one to `APPROVED` after reading its Match Report. Then ask the user to **approve or
+reject by id** (e.g. "approve 6, 10; skip the rest").
 
 Apply their decisions:
 
@@ -275,14 +304,27 @@ line, formal greeting/closing). Default to **English**; if the posting explicitl
 requires German, still draft in English and **flag** that a German version is
 needed — do not machine-write fluent German the candidate can't back up.
 
-3. **Check ATS coverage** before finalizing:
+3. **Verify accuracy + ATS hygiene — HARD GATE, do this before anything else:**
+   ```bash
+   python scripts/ats_check.py verify <id>
+   ```
+   This checks that **every number, date, metric and named technology** in `cv.md`
+   and `cover_letter.md` traces back to `master_cv.md` (the cover letter may also
+   name the employer's own stack from the JD), and runs an **ATS lint** (single-
+   column, standard headings, no tables/images/HTML, contact in body). It also
+   enforces the **daily tailor cap** (`matching.daily_application_cap`). If it exits
+   non-zero, **DO NOT mark the job TAILORED** — fix the flagged token (reword to the
+   master's exact wording, or drop the claim) and re-run until it passes. **Accuracy
+   is a hard constraint; keyword coverage is soft. When they conflict, accuracy wins
+   and the job is not applied.** Never "fix" a fabrication flag by editing
+   `master_cv.md` to match the CV — the master is the source of truth.
+4. **Then check ATS coverage** (the under-sell guard):
    `python scripts/ats_check.py <id>` (add `--pdf applications/<id>/cv.pdf` once the PDF
-   exists). Read **self-coverage**: if something in the **MISSING** line is genuinely
-   true, add it back to `cv.md`. Read **JD-fit** as a competitiveness signal, not a gate —
-   the **gaps** line behind it (posting asks, not in profile) is for awareness only, never
-   fabricate it onto the CV. A `--pdf` warning that a skill was dropped, or that the text
-   looks truncated, means the PDF layout isn't ATS-parseable — fix the layout, not the words.
-4. Mark it tailored: `python scripts/db.py set-status <id> TAILORED`.
+   exists). If something on the **MISSING** line is genuinely true, add it back to
+   `cv.md` (then re-run `verify`). **JD-fit** and its **gaps** line are awareness only —
+   never fabricate them onto the CV.
+5. Only once `verify` passes, mark it tailored:
+   `python scripts/db.py set-status <id> TAILORED`.
 
 **Optional — export PDFs.** If the user wants PDFs (many portals require them),
 convert each file. Write body paragraphs as single lines in the `.md` so they
@@ -361,8 +403,15 @@ dead-ended or deliberately parked). `insights.py` already reports these correctl
 
 ## Guardrails
 
-- **Never fabricate** skills, employers, dates, or achievements. Everything in a
-  tailored CV must trace to `master_cv.md`.
+- **Never fabricate** skills, employers, dates, numbers, or achievements.
+  Everything in a tailored CV must trace to `master_cv.md`, and this is **enforced**
+  by `ats_check.py verify` — it must pass before a job becomes `TAILORED`. Do not
+  edit `master_cv.md` to satisfy the check; fix the generated file instead.
+- **Accuracy is a hard constraint; keyword coverage is soft.** When they conflict,
+  accuracy wins and the application is skipped, not shipped.
+- **The deterministic `match_score` gates**, not vibes. Sub-threshold jobs go to
+  `SKIPPED_LOW_MATCH`; never hand-wave a weak match past the gate. Exact skills
+  only — no adjacent credit (Flask ≠ FastAPI, MySQL ≠ PostgreSQL, JS ≠ TS).
 - **Honor constraints** from profile.yaml when ranking: German-fluency-required
   or full-time-senior roles are poor fits and must be down-ranked.
 - **One job at a time** through tailor/apply. The loop is resumable via SQLite —

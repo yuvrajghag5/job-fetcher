@@ -25,7 +25,8 @@ import db  # noqa: E402
 
 # The pipeline, in the order a job flows through it.
 FUNNEL = [db.NEW, db.RANKED, db.APPROVED, db.TAILORED, db.APPLIED]
-TERMINAL = [db.RESPONSE, db.REJECTED, db.GHOSTED, db.SKIPPED, db.EXPIRED]
+TERMINAL = [db.RESPONSE, db.REJECTED, db.GHOSTED, db.SKIPPED,
+            db.SKIPPED_LOW_MATCH, db.EXPIRED]
 
 
 def _band(score) -> str:

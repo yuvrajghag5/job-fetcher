@@ -60,3 +60,12 @@ constraints:
   employment_type: [werkstudent, internship, part-time]
   max_hours_during_semester: 20
   no_relocation_outside: Germany
+
+# Read by `ats_check.py match` — the deterministic targeting gate.
+matching:
+  min_match_score: 65          # jobs scoring below this are auto-queued SKIPPED_LOW_MATCH
+  daily_application_cap: 10     # soft cap: max jobs tailored / handed-off per day
+  base_location: City           # commute distance is measured from here
+  commute_radius_km: 50         # on-site/hybrid roles beyond this are penalized
+  remote_only: false            # true -> only remote roles pass the location check
+  relocation: false             # true -> location is never penalized
