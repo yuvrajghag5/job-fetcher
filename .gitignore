@@ -12,6 +12,7 @@ state/
 # These stay LOCAL and are never committed.
 assets/profile/profile.yaml
 assets/profile/master_cv.md
+search_config.yaml
 applications/
 
 # generated dashboard data dump (personal application history)

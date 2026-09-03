@@ -20,7 +20,7 @@ A step-by-step guide to get this skill running on your own machine. Takes about
 | Need | Why |
 |------|-----|
 | **Python 3.9+** | Runs the fetch/track/dashboard scripts. Check: `python --version` |
-| **pip packages:** `requests`, `pyyaml` | HTTP + config parsing. Installed in step 2. |
+| **pip packages:** `requests`, `pyyaml` | HTTP + config parsing. `pip install -r requirements.txt` in step 2. |
 | **Claude Code** | Drives the interactive loop (ranking + tailoring). [Get it here](https://claude.com/claude-code). |
 | **Google Chrome or Microsoft Edge** *(optional)* | Only for PDF export (`md2pdf.py`). Skip if you don't need PDFs. |
 
@@ -77,12 +77,14 @@ are git-ignored, so your data is never committed.
 # from the skill folder
 cp assets/profile/profile.example.yaml  assets/profile/profile.yaml
 cp assets/profile/master_cv.example.md  assets/profile/master_cv.md
+cp search_config.example.yaml           search_config.yaml
 ```
 
 ```powershell
 # Windows (PowerShell)
 Copy-Item assets/profile/profile.example.yaml assets/profile/profile.yaml
 Copy-Item assets/profile/master_cv.example.md assets/profile/master_cv.md
+Copy-Item search_config.example.yaml          search_config.yaml
 ```
 
 Now edit the three config files:
@@ -94,7 +96,9 @@ Now edit the three config files:
    source of truth** for tailoring: Claude only reorders/selects/rephrases from
    here, it never invents experience. Put everything true about you in it.
 3. **`search_config.yaml`** — *what* to search for: `roles`, `locations`,
-   `radius_km`, `published_within_days`, and which `sources` to enable.
+   `radius_km`, `published_within_days`, and which `sources` to enable. The
+   shipped example carries placeholder cities (`Your City`) - replace them, or
+   fetch returns nothing useful.
 
 ---
 
@@ -176,6 +180,7 @@ your approvals — following `SKILL.md`.
 The following are **git-ignored and never committed** (verify in `.gitignore`):
 
 - `assets/profile/profile.yaml` and `assets/profile/master_cv.md` — your details
+- `search_config.yaml` — your own roles/locations (the `.example` ships instead)
 - `applications/` — generated CVs / cover letters / PDFs
 - `state/` — the local database and generated dashboard
 - `.env` — your API keys
@@ -187,7 +192,7 @@ personal file is staged:
 
 ```bash
 git status --short
-git ls-files | grep -Ei "profile.yaml|master_cv.md|\.env$|jobs.db"   # should print nothing
+git ls-files | grep -Ei "profile\.yaml|master_cv\.md|search_config\.yaml|\.env$|jobs\.db"  # prints nothing
 ```
 
 ---
@@ -196,9 +201,10 @@ git ls-files | grep -Ei "profile.yaml|master_cv.md|\.env$|jobs.db"   # should pr
 
 | Symptom | Fix |
 |---------|-----|
-| `ModuleNotFoundError: requests` / `yaml` | `pip install requests pyyaml` (check you're on the right Python: `python -m pip install …`). |
+| `ModuleNotFoundError: requests` / `yaml` | `pip install -r requirements.txt` (check you're on the right Python: `python -m pip install -r requirements.txt`). |
 | Claude Code doesn't see the skill | Ensure `SKILL.md` sits at the **top level** of the installed folder, then restart Claude Code. Confirm the path is under a `skills/` dir. |
-| `fetch.py` returns 0 new jobs | Normal once the pool is picked over — **broaden the terms** in `search_config.yaml` (add roles/cities); deeper paging just returns duplicates. |
+| `fetch.py` returns 0 new jobs | First run? Check you replaced the placeholder cities in `search_config.yaml`. Otherwise normal once the pool is picked over — **broaden the terms** in `search_config.yaml` (add roles/cities); deeper paging just returns duplicates. |
 | jsearch/adzuna "skipped" | Expected when their keys aren't set in `.env`. bundesagentur + arbeitnow still run. |
+| `! HTTP 403` from **bundesagentur** | The Jobsuche API is refusing the request at the edge (empty body, 403 regardless of key). Usually rate-limiting or an IP/network block rather than a bad key - the key `jobboerse-jobsuche` is public and static. Wait, retry later, or try another network. `arbeitnow` and pasted JDs keep working meanwhile; `fetch.py` logs the 403 and carries on to the other sources. |
 | PDF export fails | Install Chrome or Edge; `md2pdf.py` drives it headless. Only needed for PDFs. |
 | Dashboard header shows a generic name | It reads `name:` from your local `profile.yaml`; make sure you created and filled it (step 3). |

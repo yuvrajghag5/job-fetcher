@@ -6,7 +6,7 @@ scripts (fetch.py, track.py) import from here so the schema lives in one place.
 
 Status lifecycle (see VALID_TRANSITIONS):
 
-    NEW -> RANKED -> APPROVED -> TAILORED -> APPLIED -> RESPONSE
+    NEW -> RANKED -> APPROVED -> TAILORED -> APPLIED -> RESPONSE -> OFFER
        \       \-> SKIPPED                           \-> REJECTED
         \-> SKIPPED_LOW_MATCH -> APPROVED             \-> GHOSTED
     (NEW / RANKED / APPROVED / TAILORED) -> EXPIRED   # posting aged out / closed
@@ -19,7 +19,8 @@ Status lifecycle (see VALID_TRANSITIONS):
                     parked with its Match Report (user may override -> APPROVED)
   TAILORED  cv.md + cover_letter.md written for it
   APPLIED   user applied manually
-  RESPONSE  employer replied / interview (terminal-ish)
+  RESPONSE  employer replied / interview
+  OFFER     selected — the job was won (terminal)
   REJECTED  employer rejected after applying (terminal)
   GHOSTED   no reply after applying (terminal)
   EXPIRED   aged past the freshness cutoff before being applied to (terminal)
@@ -58,12 +59,13 @@ SKIPPED_LOW_MATCH = "SKIPPED_LOW_MATCH"
 TAILORED = "TAILORED"
 APPLIED = "APPLIED"
 RESPONSE = "RESPONSE"
+OFFER = "OFFER"
 REJECTED = "REJECTED"
 GHOSTED = "GHOSTED"
 EXPIRED = "EXPIRED"
 
 STATUSES = [NEW, RANKED, APPROVED, SKIPPED, SKIPPED_LOW_MATCH, TAILORED, APPLIED,
-            RESPONSE, REJECTED, GHOSTED, EXPIRED]
+            RESPONSE, OFFER, REJECTED, GHOSTED, EXPIRED]
 
 # Statuses a job can still expire from (it hasn't been applied to yet).
 EXPIRABLE = [NEW, RANKED, APPROVED, TAILORED]
@@ -78,7 +80,8 @@ VALID_TRANSITIONS = {
     SKIPPED_LOW_MATCH: [APPROVED, EXPIRED],
     TAILORED: [APPLIED, SKIPPED, EXPIRED],
     APPLIED: [RESPONSE, REJECTED, GHOSTED],
-    RESPONSE: [],
+    RESPONSE: [OFFER, REJECTED, GHOSTED],
+    OFFER: [],
     REJECTED: [],
     GHOSTED: [],
     EXPIRED: [],
@@ -316,7 +319,8 @@ def set_status(conn: sqlite3.Connection, job_id: int, to_status: str,
 # Statuses whose transition changes what the dashboard shows (TAILORED + sent), or
 # removes an already-shown row (EXPIRED/SKIPPED from TAILORED). RANKED/APPROVED/NEW
 # are not rendered, so they never trigger a rebuild.
-DASHBOARD_REFRESH_ON = {TAILORED, APPLIED, RESPONSE, REJECTED, GHOSTED, EXPIRED, SKIPPED}
+DASHBOARD_REFRESH_ON = {TAILORED, APPLIED, RESPONSE, OFFER, REJECTED, GHOSTED,
+                        EXPIRED, SKIPPED}
 
 
 def refresh_dashboard(db_path: str = DEFAULT_DB_PATH) -> None:

@@ -55,7 +55,10 @@
 - **{{Category}}:** {{skills}}
 - **{{Category}}:** {{skills}}
 - **{{Category}}:** {{skills}}
-- **Languages:** English - C2 (full professional proficiency); German - A1 (learning)
+- **Languages:** {{LANGUAGES}}
+<!-- Take the levels from profile.yaml -> constraints (english, german_level).
+     Canonical phrasing, used identically in the cover letter:
+     "English - C2 (full professional proficiency); German - A1 (learning)" -->
 
 ---
 

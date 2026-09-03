@@ -10,12 +10,14 @@ Transitions (validated by db.py; use --force to override):
     response  APPLIED  -> RESPONSE   (employer replied / interview)
     rejected  APPLIED  -> REJECTED
     ghosted   APPLIED  -> GHOSTED    (no reply)
+    offer     RESPONSE -> OFFER      (selected - you got the job)
 
 Standalone CLI (for testing):
     python track.py applied 10 --note "applied via company portal"
     python track.py response 10 --note "recruiter call booked"
     python track.py rejected 10
     python track.py ghosted 10
+    python track.py offer 10 --note "contract signed"
     python track.py note 10 "followed up by email"
     python track.py board
 """
@@ -36,10 +38,12 @@ OUTCOMES = {
     "response": db.RESPONSE,
     "rejected": db.REJECTED,
     "ghosted": db.GHOSTED,
+    "offer": db.OFFER,
 }
 
 # what shows up as the "application pipeline" in `board`
-PIPELINE = [db.APPROVED, db.TAILORED, db.APPLIED, db.RESPONSE, db.REJECTED, db.GHOSTED]
+PIPELINE = [db.APPROVED, db.TAILORED, db.APPLIED, db.RESPONSE, db.OFFER,
+            db.REJECTED, db.GHOSTED]
 
 
 def _row_line(r) -> str:

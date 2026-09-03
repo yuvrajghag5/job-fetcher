@@ -2,7 +2,8 @@
 """Generate the applications dashboard from the tracker.
 
 Reads state/jobs.db, builds one record per sent/tailored job, and injects the JSON
-into references/dashboard_template.html (replacing __DATA__ and __TODAY__). Writes a
+into references/dashboard_template.html (replacing __DATA__, __TODAY__ and __NAME__).
+Writes a
 self-contained HTML file (default state/dashboard.html) that is published as an
 Artifact. Never hand-edit the output - rerun this instead.
 
@@ -31,7 +32,7 @@ SKILL_ROOT = os.path.dirname(SCRIPT_DIR)
 TEMPLATE = os.path.join(SKILL_ROOT, "references", "dashboard_template.html")
 DEFAULT_OUT = os.path.join(SKILL_ROOT, "state", "dashboard.html")
 
-SENT = ("APPLIED", "REJECTED", "RESPONSE", "GHOSTED")
+SENT = ("APPLIED", "REJECTED", "RESPONSE", "OFFER", "GHOSTED")
 
 PROFILE = os.path.join(SKILL_ROOT, "assets", "profile", "profile.yaml")
 
@@ -68,7 +69,8 @@ def _applied_on(conn, r) -> str:
 def build_records(conn) -> list[dict]:
     recs = []
     for r in conn.execute(
-        "SELECT * FROM jobs WHERE status IN ('APPLIED','REJECTED','RESPONSE','GHOSTED','TAILORED')"
+        "SELECT * FROM jobs WHERE status IN "
+        "('APPLIED','REJECTED','RESPONSE','OFFER','GHOSTED','TAILORED')"
     ).fetchall():
         sent = r["status"] in SENT
         recs.append({

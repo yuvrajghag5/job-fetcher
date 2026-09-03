@@ -397,7 +397,13 @@ def location_fit(job, profile: dict) -> dict:
     """Score how reachable the role is (0..1) from the candidate's base, honoring
     remote_only / relocation / commute_radius_km from profile.yaml['matching']."""
     m = profile.get("matching") or {}
-    base_name = m.get("base_location") or (profile.get("contact") or {}).get("city") or "Mannheim"
+    # Accept either contact.city or contact.location (the example profile ships
+    # `location`). No hardcoded city fallback: an unknown base degrades to
+    # "location not recognized - not penalized" rather than silently measuring
+    # every commute from someone else's home town.
+    contact = profile.get("contact") or {}
+    base_name = (m.get("base_location") or contact.get("city")
+                 or contact.get("location") or "")
     radius = float(m.get("commute_radius_km", 50))
     remote_only = bool(m.get("remote_only", False))
     relocation = bool(m.get("relocation", False))

@@ -1,0 +1,10 @@
+# job-fetcher dependencies
+#
+# Required — the fetch + config layer:
+requests>=2.28
+PyYAML>=6.0
+
+# Optional — only for `ats_check.py --pdf`, which verifies what a real ATS
+# would parse out of your exported PDF. Without it that one check is skipped
+# (the tool falls back to the `pdftotext` binary, then degrades gracefully).
+# pdfminer.six>=20221105

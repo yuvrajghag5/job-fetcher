@@ -13,7 +13,7 @@
      comments and NO {{...}} (md2pdf.py would render them as literal text).
   4. Keep the body to ~180-250 words / 3 short paragraphs - ONE page.
 
-  LANGUAGE (candidate is German A1 - read this before writing)
+  LANGUAGE (check profile.yaml -> constraints.german_level before writing)
   • DEFAULT TO ENGLISH. Most DACH tech/AI employers accept English applications.
   • If the posting is English / "English is our working language" → English, no caveat.
   • If the posting EXPLICITLY requires German (e.g. "verhandlungssicheres Deutsch",
@@ -29,7 +29,8 @@
   • Body = 3 paragraphs: (1) why THIS company/role, showing you read the posting;
     (2) 1-2 real projects/skills mapped to their needs; (3) availability + honest
     language levels + a confident interview request.
-  • State German A1 / English C2 plainly. Never imply German fluency the candidate lacks.
+  • State the candidate's REAL levels plainly, taken from profile.yaml ->
+    constraints (english, german_level). Never imply fluency they lack.
   • DASHES: never use an em-dash (like the long dash) or en-dash; always a plain hyphen (-).
   • Date in European format TT.MM.JJJJ (e.g. 08.07.2026).
 
@@ -53,16 +54,16 @@
 {{Dear <Ms/Mr Name>, - or "Dear Hiring Team," / "Sehr geehrte Damen und Herren," if no name is given}}
 
 {{PARAGRAPH 1 - why this company and role specifically. Name the company, show you
-read the posting, and state who you are in one line (Master's student in Applied
-Data Science & AI, current grade 1.4) and what you'd bring.}}
+read the posting, and state who you are in one line (degree + current grade, from
+assets/profile/master_cv.md) and what you'd bring.}}
 
 {{PARAGRAPH 2 - map 1-2 REAL projects/skills from master_cv.md to their actual
 tasks. Be concrete (name the project, the tech, the outcome), not generic. If a
 must-have is genuinely missing, address it honestly rather than papering over it.}}
 
-{{PARAGRAPH 3 - availability (Werkstudent ~10-20 h/week during term, earliest start),
-language levels honestly (English C2; German A1, learning), and a confident line
-requesting an interview.}}
+{{PARAGRAPH 3 - availability (from profile.yaml -> availability: type, hours during
+term, earliest_start), language levels honestly and in the SAME phrasing as the CV's
+Languages line, and a confident line requesting an interview.}}
 
 {{Kind regards, - or "Mit freundlichen Grüßen," for a German-addressed letter}}
 {{FULL_NAME}}

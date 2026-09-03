@@ -1,0 +1,68 @@
+# ============================================================================
+#  JOB SEARCH CONFIG  -  copy this file to `search_config.yaml` and edit it.
+#      cp search_config.example.yaml search_config.yaml
+#  search_config.yaml is git-ignored, so your search stays yours and you can
+#  pull updates to this repo without conflicts.
+#
+#  This is the ONE place that decides WHAT gets fetched. No code changes needed.
+#  WHO YOU ARE (skills, availability, constraints) lives in
+#  assets/profile/profile.yaml instead - that drives ranking, this drives search.
+#
+#  fetch.py runs one query per (role x location), so the number of requests is
+#  roles x locations. Start small, widen once you see what comes back.
+# ============================================================================
+
+# ---- ROLES: the job titles / keywords to search for --------------------------
+# Use the words that actually appear in postings where you are searching.
+# In German-speaking markets that usually means German titles - "Werkstudent"
+# (working student), "Praktikum" (internship) - plus the English ones, since
+# many tech employers post in English.
+# Replace these with your own field; they are only a starting point.
+roles:
+  - Werkstudent Data Science
+  - Werkstudent Software Entwicklung
+  - Working Student AI Engineer
+  - Data Science Intern
+  - Praktikum Informatik
+
+# ---- LOCATIONS: where to search ---------------------------------------------
+# Use local city spellings (e.g. "München", not "Munich").
+# "remote" maps to home-office jobs. Put your own city first.
+locations:
+  - Your City
+  - A Nearby City
+  - remote
+
+# ---- SOURCES: which job boards to fetch from --------------------------------
+# bundesagentur  free, no key   - German federal employment agency
+# arbeitnow      free, no key   - EU/DE tech board
+# jsearch        needs a key    - RapidAPI: LinkedIn + Indeed + Glassdoor
+# adzuna         needs 2 keys   - aggregator, good German coverage
+#
+# Keyed sources skip themselves automatically when their key is unset, so it is
+# safe to leave all four enabled. See .env.example for how to add keys.
+# The same posting arriving from two boards is de-duplicated automatically.
+sources:
+  - bundesagentur
+  - arbeitnow
+  - jsearch
+  - adzuna
+
+# ---- Fetch tuning (optional; CLI flags override these) ----------------------
+radius_km: 100              # search radius around each city (umkreis)
+results_per_page: 25        # jobs per page
+max_pages: 5                # pages per (role x location) query
+published_within_days: 45   # only jobs posted within this many days
+
+# ---- jsearch (RapidAPI) options ---------------------------------------------
+jsearch_country: de            # ISO country code
+jsearch_date_posted: month     # all | today | 3days | week | month
+jsearch_num_pages: 1           # pages per (role x location); ~10 results each
+
+# ---- arbeitnow options ------------------------------------------------------
+arbeitnow_max_pages: 3         # feed pages to scan, then filter by roles/locations
+
+# ---- adzuna options (needs ADZUNA_APP_ID + ADZUNA_APP_KEY) ------------------
+adzuna_country: de             # ISO country code (adzuna endpoint segment)
+adzuna_results_per_page: 25    # jobs per page
+adzuna_max_pages: 2            # pages per (role x location) query

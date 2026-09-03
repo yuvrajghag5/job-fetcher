@@ -9,9 +9,9 @@
   It writes the filled file to state/dashboard.html, which you then publish as an
   Artifact. Regenerate (never edit the output by hand) whenever the tracker changes.
 
-  RECORD SHAPE (one object per row that is APPLIED/REJECTED/RESPONSE/GHOSTED/TAILORED):
+  RECORD SHAPE (one row per APPLIED/REJECTED/RESPONSE/OFFER/GHOSTED/TAILORED job):
     { company, role, status, location, date,   // date = when applied (YYYY-MM-DD) or "" if not sent
-      sent: bool,                              // true for APPLIED/REJECTED/RESPONSE/GHOSTED
+      sent: bool,                              // true for APPLIED/REJECTED/RESPONSE/OFFER/GHOSTED
       kind: "pipeline" | "history" }           // history = external-* imported rows (pre-tool)
 
   DESIGN RULES (keep the dashboard trustworthy, not just pretty):
@@ -29,7 +29,7 @@
   :root{
     --bg:#f4f6f9; --panel:#fff; --panel2:#eef2f7; --ink:#151c26; --muted:#5a6675;
     --faint:#8a95a4; --border:#e2e8f0; --accent:#0e7c88; --accent-soft:#d6ebee; --navy:#24406e;
-    --applied:#3b7dd8; --rejected:#c0504a; --response:#1f9d63; --ghosted:#8a95a4; --tailored:#b7791f;
+    --applied:#3b7dd8; --rejected:#c0504a; --response:#1f9d63; --offer:#c9821a; --ghosted:#8a95a4; --tailored:#b7791f;
     --shadow:0 1px 2px rgba(20,30,45,.05),0 6px 20px rgba(20,30,45,.06);
     --sans:"Segoe UI",-apple-system,BlinkMacSystemFont,Roboto,Helvetica,Arial,sans-serif;
     --mono:ui-monospace,"Cascadia Code",Consolas,"SF Mono",monospace;
@@ -37,19 +37,19 @@
   @media (prefers-color-scheme:dark){:root{
     --bg:#0e1218; --panel:#161c25; --panel2:#1d2531; --ink:#e8edf4; --muted:#98a3b2;
     --faint:#68727f; --border:#26303c; --accent:#3bb6c2; --accent-soft:#123239; --navy:#6f92cf;
-    --applied:#5a95e6; --rejected:#e07b73; --response:#46c07f; --ghosted:#68727f; --tailored:#d69a4a;
+    --applied:#5a95e6; --rejected:#e07b73; --response:#46c07f; --offer:#e8a33c; --ghosted:#68727f; --tailored:#d69a4a;
     --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 26px rgba(0,0,0,.35);
   }}
   :root[data-theme="light"]{
     --bg:#f4f6f9; --panel:#fff; --panel2:#eef2f7; --ink:#151c26; --muted:#5a6675;
     --faint:#8a95a4; --border:#e2e8f0; --accent:#0e7c88; --accent-soft:#d6ebee; --navy:#24406e;
-    --applied:#3b7dd8; --rejected:#c0504a; --response:#1f9d63; --ghosted:#8a95a4; --tailored:#b7791f;
+    --applied:#3b7dd8; --rejected:#c0504a; --response:#1f9d63; --offer:#c9821a; --ghosted:#8a95a4; --tailored:#b7791f;
     --shadow:0 1px 2px rgba(20,30,45,.05),0 6px 20px rgba(20,30,45,.06);
   }
   :root[data-theme="dark"]{
     --bg:#0e1218; --panel:#161c25; --panel2:#1d2531; --ink:#e8edf4; --muted:#98a3b2;
     --faint:#68727f; --border:#26303c; --accent:#3bb6c2; --accent-soft:#123239; --navy:#6f92cf;
-    --applied:#5a95e6; --rejected:#e07b73; --response:#46c07f; --ghosted:#68727f; --tailored:#d69a4a;
+    --applied:#5a95e6; --rejected:#e07b73; --response:#46c07f; --offer:#e8a33c; --ghosted:#68727f; --tailored:#d69a4a;
     --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 26px rgba(0,0,0,.35);
   }
   *{box-sizing:border-box;}
@@ -105,6 +105,7 @@
   .pill{display:inline-block;font-family:var(--mono);font-size:11px;font-weight:700;padding:2px 9px;border-radius:99px;white-space:nowrap;color:#fff;}
   .p-APPLIED{background:var(--applied);} .p-REJECTED{background:var(--rejected);} .p-RESPONSE{background:var(--response);}
   .p-GHOSTED{background:var(--ghosted);} .p-TAILORED{background:var(--tailored);}
+  .p-OFFER{background:var(--offer);}
   .k-history{font-family:var(--mono);font-size:10.5px;color:var(--faint);}
   .empty{padding:26px;text-align:center;color:var(--faint);font-size:13px;}
   footer{margin-top:28px;font-size:12px;color:var(--faint);font-family:var(--mono);}
@@ -129,6 +130,7 @@
           <span><span class="dot" style="background:var(--applied)"></span>Awaiting</span>
           <span><span class="dot" style="background:var(--rejected)"></span>Rejected</span>
           <span><span class="dot" style="background:var(--response)"></span>Response</span>
+          <span><span class="dot" style="background:var(--offer)"></span>Offer</span>
         </div>
       </div>
       <div class="card"><h3>Status breakdown (all sent)</h3><div class="sbar" id="status"></div></div>
@@ -179,24 +181,25 @@ const kpis=[
   {v:kWeek,l:"This week"},
   {v:cnt(pipe,"APPLIED"),l:"Awaiting"},
   {v:cnt(sent,"RESPONSE"),l:"Responses"},
+  {v:cnt(sent,"OFFER"),l:"Offers"},
   {v:hist.length,l:"Imported history"},
 ];
 document.getElementById("kpis").innerHTML=kpis.map(k=>`<div class="kpi${k.hl?' hl':''}"><div class="v tnum">${k.v}</div><div class="l">${k.l}</div></div>`).join("");
 
 // timeline (all sent, stacked by status)
 const months={};
-sent.forEach(d=>{const m=(d.date||"").slice(0,7); if(!m)return;(months[m]=months[m]||{APPLIED:0,REJECTED:0,RESPONSE:0,GHOSTED:0})[d.status]++;});
+sent.forEach(d=>{const m=(d.date||"").slice(0,7); if(!m)return;(months[m]=months[m]||{APPLIED:0,REJECTED:0,RESPONSE:0,OFFER:0,GHOSTED:0})[d.status]++;});
 const mk=Object.keys(months).sort();
 const maxM=Math.max(1,...mk.map(m=>Object.values(months[m]).reduce((a,b)=>a+b,0)));
 const ml=m=>["","Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][+m.split("-")[1]];
-const col={APPLIED:"var(--applied)",REJECTED:"var(--rejected)",RESPONSE:"var(--response)",GHOSTED:"var(--ghosted)"};
+const col={APPLIED:"var(--applied)",REJECTED:"var(--rejected)",RESPONSE:"var(--response)",OFFER:"var(--offer)",GHOSTED:"var(--ghosted)"};
 document.getElementById("timeline").innerHTML=mk.map(m=>{const o=months[m],t=Object.values(o).reduce((a,b)=>a+b,0);
-  const segs=["RESPONSE","APPLIED","REJECTED","GHOSTED"].filter(s=>o[s]).map(s=>`<div class="seg" style="height:${100*o[s]/t}%;background:${col[s]}"></div>`).join("");
+  const segs=["OFFER","RESPONSE","APPLIED","REJECTED","GHOSTED"].filter(s=>o[s]).map(s=>`<div class="seg" style="height:${100*o[s]/t}%;background:${col[s]}"></div>`).join("");
   return `<div class="col"><span class="tot tnum">${t}</span><div class="stack" style="height:${Math.round(100*t/maxM)}%">${segs}</div><span class="cap">${ml(m)}</span></div>`;}).join("");
 document.getElementById("tl-note").textContent=mk.length+" months · all sent";
 
 // status breakdown
-const order=[["APPLIED","Awaiting","var(--applied)"],["REJECTED","Rejected","var(--rejected)"],["RESPONSE","Response","var(--response)"],["GHOSTED","Ghosted","var(--ghosted)"]];
+const order=[["APPLIED","Awaiting","var(--applied)"],["REJECTED","Rejected","var(--rejected)"],["RESPONSE","Response","var(--response)"],["OFFER","Offer","var(--offer)"],["GHOSTED","Ghosted","var(--ghosted)"]];
 const maxS=Math.max(1,...order.map(o=>cnt(sent,o[0])));
 document.getElementById("status").innerHTML=order.map(([s,label,c])=>{const n=cnt(sent,s);
   return `<div class="row"><span class="k">${label}</span><span class="n tnum">${n}</span><div class="track"><div class="fill" style="width:${100*n/maxS}%;background:${c}"></div></div></div>`;}).join("");
@@ -208,7 +211,7 @@ document.getElementById("locations").innerHTML=lk.map(([c,n])=>`<div class="row"
 
 // filterable table
 let filter="ALL",q="",sortK="date",sortDir=-1;
-const fils=[["ALL","All sent"],["pipeline","Pipeline"],["history","History"],["APPLIED","Awaiting"],["REJECTED","Rejected"],["RESPONSE","Response"],["TAILORED","Ready to send"]];
+const fils=[["ALL","All sent"],["pipeline","Pipeline"],["history","History"],["APPLIED","Awaiting"],["REJECTED","Rejected"],["RESPONSE","Response"],["OFFER","Offer"],["TAILORED","Ready to send"]];
 document.getElementById("filters").innerHTML=fils.map(([k,l])=>`<span class="chip${k==="ALL"?' active':''}" data-f="${k}">${l}</span>`).join("")+`<input class="search" id="q" placeholder="Search company or role…">`;
 function render(){
   let rows;

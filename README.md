@@ -59,7 +59,7 @@ same loop (rank → review → tailor → apply → track). In Claude Code you c
 | Path | What it is |
 |------|-----------|
 | `SKILL.md` | The skill definition Claude reads: the 6-step workflow, the fit-scoring rubric, and tailoring guidance. |
-| `search_config.yaml` | **The one place to change what gets fetched** — roles, locations, sources, radius, recency. |
+| `search_config.example.yaml` | Template for **the one place to change what gets fetched** — roles, locations, sources, radius, recency. Copy to `search_config.yaml` (git-ignored). |
 | `.env.example` | Template for the optional API keys (`JSEARCH_API_KEY`, `ADZUNA_APP_ID`/`ADZUNA_APP_KEY`). Copy to `.env`. |
 | `assets/profile/*.example.*` | Templates. Copy to `profile.yaml` + `master_cv.md` and fill in your details (these stay local / git-ignored). |
 | `scripts/db.py` | SQLite schema + status state machine; two-level dedup and job expiry. |
@@ -77,7 +77,7 @@ same loop (rank → review → tailor → apply → track). In Claude Code you c
 ## Requirements
 
 - **Python 3.9+**
-- `pip install requests pyyaml`
+- `pip install -r requirements.txt`  (just `requests` + `PyYAML`)
 - **Google Chrome or Microsoft Edge** — only needed for PDF export (`md2pdf.py`).
 - **Claude Code** — to run the interactive loop. (The scripts also run standalone.)
 
@@ -91,12 +91,12 @@ Claude Code auto-discovers skills placed in a `skills/` directory. Put this fold
 
 ```bash
 # macOS / Linux
-git clone https://github.com/<you>/job-fetcher.git ~/.claude/skills/job-fetcher
+git clone https://github.com/yuvrajghag5/job-fetcher.git ~/.claude/skills/job-fetcher
 ```
 
 ```powershell
 # Windows (PowerShell)
-git clone https://github.com/<you>/job-fetcher.git "$env:USERPROFILE\.claude\skills\job-fetcher"
+git clone https://github.com/yuvrajghag5/job-fetcher.git "$env:USERPROFILE\.claude\skills\job-fetcher"
 ```
 
 **Or project-scoped** (only inside one repo): clone into `<your-project>/.claude/skills/job-fetcher` instead.
@@ -113,7 +113,7 @@ From the installed skill folder:
 
 ```bash
 # 1. install deps
-pip install requests pyyaml
+pip install -r requirements.txt
 
 # 2. create your private profile from the templates (these are git-ignored)
 cp assets/profile/profile.example.yaml   assets/profile/profile.yaml
@@ -121,7 +121,8 @@ cp assets/profile/master_cv.example.md    assets/profile/master_cv.md
 #   → edit both with your real details. master_cv.md is the source of truth for tailoring.
 
 # 3. choose what to search for
-#   → edit search_config.yaml: set `roles`, `locations`, and `sources`
+cp search_config.example.yaml search_config.yaml
+#   → edit it: set `roles`, `locations`, and `sources` (also git-ignored)
 
 # 4. (optional) enable the keyed sources
 cp .env.example .env
@@ -131,9 +132,14 @@ cp .env.example .env
 
 # 5. initialize the local database
 python scripts/db.py init
+
+# 6. check it works
+python scripts/fetch.py --dry-run    # previews a fetch, writes nothing
+python scripts/track.py board        # prints an (empty) pipeline board
 ```
 
 That's it — the two default sources need no keys (see **Secrets** below).
+Full step-by-step with screenshots of every file to edit: [`SETUP.md`](SETUP.md).
 
 ---
 
@@ -164,28 +170,38 @@ python scripts/db.py set-status 1 APPROVED    # move through the pipeline
 python scripts/db.py expire --days 30         # retire stale pre-apply jobs
 python scripts/ats_check.py 1                 # keyword coverage of applications/1/cv.md
 python scripts/track.py applied 1 --note "…"  # record an outcome
+python scripts/track.py response 1            # they replied / interview
+python scripts/track.py offer 1               # you got the job
+python scripts/track.py rejected 1
 python scripts/track.py board                 # pipeline overview
 python scripts/md2pdf.py applications/1/cv.md applications/1/cv.pdf
 ```
 
 Status lifecycle:
-`NEW → RANKED → APPROVED → TAILORED → APPLIED → RESPONSE / REJECTED / GHOSTED`
-(plus `SKIPPED` for jobs you reject at review, and `EXPIRED` for pre-apply jobs
-that age past the freshness cutoff). All state lives in `state/jobs.db`, so you
-can stop and resume any time.
+
+```
+NEW → RANKED → APPROVED → TAILORED → APPLIED → RESPONSE → OFFER
+                                          ↘ REJECTED / GHOSTED
+```
+
+`OFFER` is the happy terminal state — you got the job. Plus `SKIPPED` for jobs you
+reject at review, and `EXPIRED` for pre-apply jobs that age past the freshness
+cutoff. All state lives in `state/jobs.db`, so you can stop and resume any time.
 
 ---
 
 ## Change what gets fetched — `search_config.yaml`
 
-This is the single knob for retargeting the search to any person:
+Copy the template first (`cp search_config.example.yaml search_config.yaml`); your
+copy is git-ignored, so you can pull updates without conflicts. It is the single
+knob for retargeting the search to any person:
 
 ```yaml
 roles:
   - Werkstudent Data Science
   - Working Student AI Engineer
 locations:
-  - Mannheim
+  - Your City
   - remote
 radius_km: 50
 results_per_page: 25
@@ -216,10 +232,17 @@ account, open the **JSearch** API (by OpenWeb Ninja), and subscribe to the free
 
 ## Privacy
 
-Your personal data (`assets/profile/profile.yaml`, `assets/profile/master_cv.md`,
-`applications/`, `state/jobs.db`) is **git-ignored** and never committed. Only the
-code, the workflow, and the templates are tracked. Review `.gitignore` before
-pushing — especially if you want to keep it public.
+These are **git-ignored** and never committed:
+
+- `assets/profile/profile.yaml`, `assets/profile/master_cv.md` — your details
+- `search_config.yaml` — your search terms
+- `applications/` — generated CVs, cover letters and PDFs
+- `state/` — the database and generated dashboard
+- `.env` — your API keys
+- `dashboard_data.json` — exported application history
+
+Only code, workflow, and `*.example.*` templates are tracked. Before pushing a fork
+publicly, see the verification snippet in [`SETUP.md`](SETUP.md#privacy).
 
 ---
 

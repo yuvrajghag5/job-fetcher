@@ -33,7 +33,8 @@ API.
 
 ## Files
 
-- `search_config.yaml` — **the single place** that defines what gets fetched:
+- `search_config.yaml` — **the single place** that defines what gets fetched
+  (created by the user from `search_config.example.yaml`; git-ignored):
   `roles`, `locations`, `sources` (bundesagentur · arbeitnow · jsearch), and
   fetch tuning (radius, recency). Edit this to retarget the search; `fetch.py`
   reads it. The `jsearch` source (LinkedIn/Indeed) needs `JSEARCH_API_KEY` in a
@@ -76,6 +77,7 @@ API.
 
 State lives in `state/jobs.db`. Status lifecycle:
 `NEW → RANKED → APPROVED → TAILORED → APPLIED → RESPONSE/REJECTED/GHOSTED`
+and the happy ending: `RESPONSE → OFFER` (terminal).
 (plus `SKIPPED` when the user rejects a job at review, `SKIPPED_LOW_MATCH` when the
 deterministic match gate auto-parks a sub-threshold job (the user may override it
 → `APPROVED`), and `EXPIRED` when a pre-apply job ages past the freshness cutoff —
@@ -350,11 +352,12 @@ files, and the final submit is his anyway). The handoff he wants, per job:
 3. **Both PDF paths as full, absolute, copy-pasteable Windows paths** — every time,
    without being asked. Not a markdown link, not a repo-relative path, not "the two
    PDFs in applications/<id>/". He opens them in a Windows file picker, so only the
-   full path is usable:
+   full path is usable. Build them from the skill's own install location:
    ```
-   C:\Users\yuvra\Desktop\UNI\job\job-fetcher\applications\<id>\cv.pdf
-   C:\Users\yuvra\Desktop\UNI\job\job-fetcher\applications\<id>\cover_letter.pdf
+   <SKILL_ROOT>\applications\<id>\cv.pdf
+   <SKILL_ROOT>\applications\<id>\cover_letter.pdf
    ```
+   where `<SKILL_ROOT>` is wherever this skill is installed.
 Then **STOP.** He applies himself and reports back ("applied to X", "X no longer
 available", or pastes a rejection). When he pastes a form question ("notice period?",
 "why did you apply?"), give a ready-to-paste answer grounded in `profile.yaml` /
@@ -372,6 +375,7 @@ python scripts/track.py applied  <id> --note "applied via <where>"   # TAILORED 
 python scripts/track.py response <id> --note "recruiter call"        # APPLIED  -> RESPONSE
 python scripts/track.py rejected <id>                                # APPLIED  -> REJECTED
 python scripts/track.py ghosted  <id>                                # APPLIED  -> GHOSTED
+python scripts/track.py offer    <id> --note "contract signed"        # RESPONSE -> OFFER
 python scripts/track.py note     <id> "any free-form note"
 python scripts/track.py board                                        # show the pipeline
 ```
