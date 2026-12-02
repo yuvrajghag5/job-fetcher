@@ -17,8 +17,9 @@ can't be filled truthfully, leave it out.
   that are genuinely true.)
 
 **Typical section order**
-1. **Kontakt / Header** — name, city, email, phone, GitHub/LinkedIn. A Mannheim
-   address line (city is enough) is normal and expected.
+1. **Kontakt / Header** — name, city, email, phone, LinkedIn (and GitHub or a
+   portfolio link if the candidate has one). A city line (city is enough) is
+   normal and expected.
 2. **Kurzprofil / Summary** — 2–3 lines. Optional but useful for early-career.
 3. **Berufserfahrung / Experience** (or **Projekte / Projects** when experience
    is thin — legitimate for students; lead with substantive projects).
@@ -26,7 +27,7 @@ can't be filled truthfully, leave it out.
    German grades run 1.0 (best) – 4.0 (pass); include them (e.g. "Note 1.4") —
    they carry real weight here.
 5. **Kenntnisse / Skills** — grouped; list languages with CEFR levels
-   (Deutsch A1, Englisch C2).
+   (e.g. Deutsch B1, Englisch C1 — the candidate's real levels from profile.yaml).
 6. **Zertifikate / Certifications**.
 
 **Dates & format**
@@ -52,9 +53,9 @@ The Anschreiben is taken seriously in Germany — often more than in the US.
 - **Sender block** (your name, city, email, phone) top-left or as a header.
 - **Recipient block** — company name and, if known, the contact person. If the
   posting names a recruiter (e.g. "Annekatrin"), address them directly.
-- **Place + date line**, right- or left-aligned: `Mannheim, 07.07.2026`.
+- **Place + date line**, right- or left-aligned: `<City>, 07.07.2026`.
 - **Subject line (Betreff)** in bold, no "Re:", e.g.
-  **Bewerbung als Werkstudent Data Science (w/m/d)** — mirror the exact job title
+  **Bewerbung als Werkstudent Konstruktion (w/m/d)** — mirror the exact job title
   and any reference number from the posting.
 - **Salutation** — formal: `Sehr geehrte Frau <Name>,` / `Sehr geehrter Herr
   <Name>,` or `Sehr geehrte Damen und Herren,` if no name. In English:
@@ -63,17 +64,18 @@ The Anschreiben is taken seriously in Germany — often more than in the US.
 - **Body**, ~180–250 words, 3 short paragraphs:
   1. Why this company/role specifically (name them; show you read the posting).
   2. 1–2 real projects/skills mapped to their needs — concrete, not generic.
-  3. Availability (Werkstudent hours, earliest start), language levels honestly,
-     and a confident closing line requesting an interview.
+  3. Availability (hours, employment type, earliest start — from profile.yaml),
+     language levels honestly, and a confident closing line requesting an interview.
 - **Closing** — `Mit freundlichen Grüßen` / `Kind regards`, then your name.
 
 **Tone**
-- Formal, specific, and honest. State German A1 / English C2 plainly — do not
-  imply German fluency the candidate lacks.
+- Formal, specific, and honest. State the candidate's real language levels
+  (profile.yaml -> constraints) plainly — do not imply fluency they lack.
 
-## Language decision (important for this candidate — German A1)
+## Language decision (read profile.yaml -> constraints.german_level)
 
-- **Default to English.** Many DACH tech/AI employers accept English
+- **German B2 or better:** write in the posting's language.
+- **German below B2: default to English.** Many DACH employers accept English
   applications, and an English letter is far safer than machine-generated German
   the candidate can't stand behind in an interview.
 - If the posting is in English or says "English is our working language" →
@@ -91,5 +93,5 @@ The Anschreiben is taken seriously in Germany — often more than in the US.
 - [ ] No photo/DOB/marital status invented; no skill bars.
 - [ ] Letter names the company (and contact person if known) and mirrors the
       exact job title in the Betreff.
-- [ ] Availability + honest German A1 / English C2 stated.
+- [ ] Availability + honest language levels (as in profile.yaml) stated.
 - [ ] Every claim traces back to `assets/profile/master_cv.md`.

@@ -8,6 +8,10 @@ Covers the acceptance criteria:
   3. score_match never credits an adjacent-but-different skill (Flask != FastAPI).
   4. A well-matched remote / Heidelberg-area role scores high and passes the gate.
   + location_fit, ats_lint, and the SKIPPED_LOW_MATCH status machine.
+  + profile-driven field vocabulary (load_vocab): a non-data profile (mechanical
+    engineering) gets its own gaps/adjacency/fabrication checks, data/AI terms
+    don't leak in, old profiles fall back to the built-in lists, and
+    matching.city_coords extends the commute table.
 
 Run:  python tests/test_matching.py
 """
@@ -196,6 +200,99 @@ class TestAtsLint(unittest.TestCase):
     def test_missing_contact_is_flagged(self):
         bad = self.CLEAN.replace("jane@example.com", "jane at example dot com")
         self.assertTrue(any("email" in v for v in ac.ats_lint(bad)))
+
+
+# A non-data candidate: the field vocabulary comes from the profile, not built-ins.
+PROFILE_ME = {
+    "contact": {"location": "Graz, Austria"},
+    "matching": {
+        "min_match_score": 65, "base_location": "Graz", "commute_radius_km": 50,
+        "remote_only": False, "relocation": False,
+        "city_coords": {"Graz": [47.07, 15.44]},
+    },
+    "skills": {"cad": ["SolidWorks", "FMEA", "GD&T"]},
+    "domain": {
+        "field_skills": ["solidworks", "catia", "ansys", "fmea", "gd&t"],
+        "signals": ["konstruktion", "maschinenbau"],
+        "synonyms": {"solidworks": ["rechnergestützte Konstruktion"]},
+        "adjacent": {"catia": ["solidworks"]},
+        "include_builtin_vocab": False,
+    },
+}
+
+JD_ME = {
+    "id": 5, "title": "Werkstudent Konstruktion", "company": "MechCo",
+    "location": "Graz", "status": db.NEW,
+    "description": """Wir suchen Verstaerkung.
+
+Requirements
+- SolidWorks
+- CATIA
+- FMEA
+- Python
+
+Nice-to-have
+- ANSYS
+
+What we offer
+- coffee
+""",
+}
+
+
+class TestProfileVocab(unittest.TestCase):
+    def test_no_domain_section_uses_builtin(self):
+        v = ac.load_vocab(PROFILE)
+        self.assertEqual(v["common"], ac.BUILTIN_COMMON_SKILLS)
+        self.assertIn("fastapi", v["adjacent"])
+
+    def test_empty_domain_lists_fall_back_to_builtin(self):
+        v = ac.load_vocab({"domain": {"field_skills": [], "signals": []}})
+        self.assertEqual(v["common"], ac.BUILTIN_COMMON_SKILLS)
+
+    def test_own_domain_replaces_builtin(self):
+        v = ac.load_vocab(PROFILE_ME)
+        self.assertIn("catia", v["common"])
+        self.assertNotIn("python", v["common"], "data/AI terms must not leak in")
+        self.assertNotIn("machine learning", v["signals"])
+
+    def test_include_builtin_merges(self):
+        prof = {"domain": dict(PROFILE_ME["domain"], include_builtin_vocab=True)}
+        v = ac.load_vocab(prof)
+        self.assertIn("catia", v["common"])
+        self.assertIn("python", v["common"])
+
+    def test_field_gaps_and_adjacency(self):
+        m = ac.score_match(JD_ME, PROFILE_ME)
+        self.assertEqual(m["must_matched"], ["FMEA", "SolidWorks"])
+        self.assertEqual(m["must_missing"], ["catia"],
+                         "only field terms count as gaps - Python is not this field's vocab")
+        self.assertEqual(m["nice_missing"], ["ansys"])
+        self.assertEqual(m["adjacent"], {"catia": ["solidworks"]})
+
+    def test_german_synonym_of_own_skill(self):
+        syn = ac.load_vocab(PROFILE_ME)["synonyms"]
+        self.assertTrue(ac.mentions_skill("Erfahrung in rechnergestützte Konstruktion",
+                                          "SolidWorks", syn))
+
+    def test_field_fabrication_is_caught(self):
+        master = "Designed brackets in SolidWorks and ran an FMEA. Grade 1.7."
+        ok, off = ac.verify_no_fabrication(master, "Simulated loads in ANSYS.", PROFILE_ME)
+        self.assertFalse(ok)
+        self.assertIn("ansys", off["tech"])
+        # built-in tech names stay policed for non-tech profiles too
+        ok, off = ac.verify_no_fabrication(master, "Automated it with Python.", PROFILE_ME)
+        self.assertIn("python", off["tech"])
+        # ...but ambiguous short words in prose are not
+        ok, off = ac.verify_no_fabrication(master, "Ready to go in SolidWorks.", PROFILE_ME)
+        self.assertTrue(ok, f"plain prose must pass, got {off}")
+
+    def test_profile_city_coords_extend_table(self):
+        loc = ac.location_fit(JD_ME, PROFILE_ME)
+        self.assertEqual(loc["distance_km"], 0)
+        self.assertEqual(loc["fit"], 1.0)
+        no_coords = dict(PROFILE_ME, matching=dict(PROFILE_ME["matching"], city_coords={}))
+        self.assertIn("not recognized", ac.location_fit(JD_ME, no_coords)["verdict"])
 
 
 class TestStatusMachine(unittest.TestCase):

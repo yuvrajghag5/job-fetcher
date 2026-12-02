@@ -1,29 +1,38 @@
 # ============================================================================
-#  JOB SEARCH CONFIG  -  copy this file to `search_config.yaml` and edit it.
+#  JOB SEARCH CONFIG  -  WHAT gets fetched.
+#
+#  You normally do NOT write this by hand: the ONBOARDING step (SKILL.md step 0)
+#  derives `roles` from your CV (field of study, experience, skills) and your
+#  stated targets, and `locations` from where you can work, then asks you to
+#  confirm. To do it by hand instead:
 #      cp search_config.example.yaml search_config.yaml
 #  search_config.yaml is git-ignored, so your search stays yours and you can
 #  pull updates to this repo without conflicts.
 #
-#  This is the ONE place that decides WHAT gets fetched. No code changes needed.
-#  WHO YOU ARE (skills, availability, constraints) lives in
-#  assets/profile/profile.yaml instead - that drives ranking, this drives search.
+#  WHO YOU ARE (background, skills, constraints) lives in
+#  assets/profile/profile.yaml - that drives ranking, this drives search.
 #
 #  fetch.py runs one query per (role x location), so the number of requests is
 #  roles x locations. Start small, widen once you see what comes back.
 # ============================================================================
 
 # ---- ROLES: the job titles / keywords to search for --------------------------
-# Use the words that actually appear in postings where you are searching.
-# In German-speaking markets that usually means German titles - "Werkstudent"
-# (working student), "Praktikum" (internship) - plus the English ones, since
-# many tech employers post in English.
-# Replace these with your own field; they are only a starting point.
+# Derived from YOUR background - never a fixed field. Use the words that actually
+# appear in postings where you are searching. In German-speaking markets that
+# means German titles too: "Werkstudent <Field>" (working student),
+# "Praktikum <Field>" (internship), "Junior <Role>", "Trainee <Field>" - plus the
+# English ones, since many employers post in English.
+# Mix the employment type you are eligible for (see profile.yaml -> availability)
+# with your field. Examples for three very different people:
+#   mechanical engineering student: Werkstudent Konstruktion, Praktikum Maschinenbau,
+#                                   Working Student Mechanical Engineering
+#   marketing graduate (full-time): Junior Marketing Manager, Online Marketing Manager,
+#                                   Content Marketing Junior
+#   data science student:           Werkstudent Data Science, Working Student Data Analyst
 roles:
-  - Werkstudent Data Science
-  - Werkstudent Software Entwicklung
-  - Working Student AI Engineer
-  - Data Science Intern
-  - Praktikum Informatik
+  - Werkstudent <Your Field>
+  - Working Student <Your Field>
+  - Praktikum <Your Field>
 
 # ---- LOCATIONS: where to search ---------------------------------------------
 # Use local city spellings (e.g. "München", not "Munich").
@@ -34,8 +43,8 @@ locations:
   - remote
 
 # ---- SOURCES: which job boards to fetch from --------------------------------
-# bundesagentur  free, no key   - German federal employment agency
-# arbeitnow      free, no key   - EU/DE tech board
+# bundesagentur  free, no key   - German federal employment agency (all fields)
+# arbeitnow      free, no key   - EU/DE board, strongest for tech / English roles
 # jsearch        needs a key    - RapidAPI: LinkedIn + Indeed + Glassdoor
 # adzuna         needs 2 keys   - aggregator, good German coverage
 #

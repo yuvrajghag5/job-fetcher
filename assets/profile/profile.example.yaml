@@ -1,10 +1,16 @@
 # ============================================================================
-#  PROFILE TEMPLATE  —  copy this file to `profile.yaml` and fill in YOUR details.
+#  PROFILE TEMPLATE  -  who the candidate is. Drives ranking and the match gate.
+#
+#  You normally do NOT fill this in by hand: on first use the skill runs an
+#  ONBOARDING step (SKILL.md step 0) that reads your CV, asks a few questions and
+#  writes profile.yaml, master_cv.md and search_config.yaml for you to confirm.
+#  To do it by hand instead:
 #      cp profile.example.yaml profile.yaml
 #  profile.yaml is git-ignored so your personal data is never committed.
 #
-#  This describes WHO YOU ARE. It drives Claude's fit-ranking.
-#  WHAT to search for (roles/locations) lives in ../../search_config.yaml.
+#  WHAT to search for (role titles / locations) lives in ../../search_config.yaml
+#  and is derived from the `background` + `targets` sections below.
+#  Everything here must be TRUE and traceable to your CV - nothing is invented.
 # ============================================================================
 
 name: Your Name
@@ -13,10 +19,28 @@ contact:
   email: you@example.com
   phone: ""
   location: City, Country
-  github: ""
+  github: ""          # leave empty if you have none - the CV then omits it
   linkedin: ""
 
-# Right-to-work situation. Used by the ranker for visa / seniority fit.
+# ---- BACKGROUND: what your CV says you are (filled from the CV at onboarding) --
+background:
+  field_of_study: ""                   # e.g. Mechanical Engineering, Business Admin, Data Science
+  degree_level: ""                     # e.g. BSc (in progress) | MSc | Ausbildung | PhD
+  current_status: student              # student | graduate | professional | career_changer
+  years_experience: 0                  # paid, relevant work experience (internships count)
+  experience_areas: []                 # what you have actually DONE, e.g. [CAD design, quality testing]
+  industries: []                       # sectors you have worked/studied in, e.g. [automotive, retail]
+
+# ---- TARGETS: what you want next (derived from BACKGROUND, confirmed by you) ---
+# The ranker's "domain match" scores a job against these, not against any fixed
+# field. List titles in English AND German - German postings use German titles.
+targets:
+  fields: []                           # e.g. [mechanical design, product development]
+  roles: []                            # e.g. [Werkstudent Konstruktion, Working Student Mechanical Design]
+  adjacent_fields: []                  # partial-credit fields, e.g. [quality management]
+  avoid: []                            # roles you do NOT want, e.g. [sales, call centre]
+
+# Right-to-work situation. Used by the ranker for visa / employment-type fit.
 work_authorization:
   status: international_student        # or: citizen | permanent_resident | eu_national
   visa: ""                             # e.g. student residence permit
@@ -31,41 +55,54 @@ availability:
   earliest_start: immediate
   notice_period: none
 
-# The ranker awards "matched skills" points for these. Group however you like.
+# The match gate credits these (exact names only). Group however you like; group
+# names are labels, only the leaf entries count as skills.
 skills:
-  programming:
-    - Python
-    - SQL
-  machine_learning:
-    - scikit-learn
-    - PyTorch
-  data_engineering:
-    - ETL/ELT pipelines
-    - Docker
-  tools:
-    - Git
-    - Linux
+  core:                                # the main hard skills of your field
+    - Skill A
+    - Skill B
+  tools:                               # software / machines / methods you use
+    - Tool A
+  languages_programming: []            # only if your field uses them
 
 # Tie-breakers / narrative hooks the ranker and cover-letter writer can use.
 strengths:
-  - Example: end-to-end project you shipped
+  - Example: end-to-end project you delivered
   - Example: a standout result or grade
 
 # The ranker MUST down-rank jobs that violate these. Tune to your situation.
 constraints:
-  german_level: A1                     # A1 | A2 | B1 | B2 | C1 | C2
+  german_level: A1                     # A1 | A2 | B1 | B2 | C1 | C2 | native
   english: C2
-  requires_english_working_language: true
+  requires_english_working_language: true   # false if you can work in German
   seniority: early_career              # early_career | mid | senior
-  employment_type: [werkstudent, internship, part-time]
-  max_hours_during_semester: 20
+  employment_type: [werkstudent, internship, part-time]   # or [full-time], etc.
+  max_hours_during_semester: 20        # remove / null if not a student
   no_relocation_outside: Germany
 
-# Read by `ats_check.py match` — the deterministic targeting gate.
+# ---- DOMAIN: your field's vocabulary for the keyword checks (ats_check.py) ---
+# Written at onboarding for YOUR field. Leave the whole section out to use the
+# built-in data/AI/software vocabulary instead.
+domain:
+  # Hard skills/tools postings in your field commonly ask for - including ones you
+  # do NOT have (those become the "posting also asks for" gap list, and the
+  # anti-fabrication check makes sure none of them sneak onto your CV unearned).
+  field_skills: []                     # e.g. [solidworks, catia, ansys, fmea, gd&t, sap]
+  # Broad EN + DE words that mark a posting as being in your field, even when it
+  # lists no tool names (narrative German JDs).
+  signals: []                          # e.g. [konstruktion, maschinenbau, product design]
+  # German / variant wordings of YOUR skills, so German postings still match.
+  synonyms: {}                         # e.g. {cad: [rechnergestuetzte konstruktion]}
+  # Near-misses to LABEL in the match report (never credited as a match).
+  adjacent: {}                         # e.g. {catia: [solidworks]}
+  include_builtin_vocab: false         # true for tech/data profiles: also use the built-in lists
+
+# Read by `ats_check.py match` - the deterministic targeting gate.
 matching:
   min_match_score: 65          # jobs scoring below this are auto-queued SKIPPED_LOW_MATCH
-  daily_application_cap: 10     # soft cap: max jobs tailored / handed-off per day
-  base_location: City           # commute distance is measured from here
-  commute_radius_km: 50         # on-site/hybrid roles beyond this are penalized
-  remote_only: false            # true -> only remote roles pass the location check
-  relocation: false             # true -> location is never penalized
+  daily_application_cap: 10    # soft cap: max jobs tailored / handed-off per day
+  base_location: City          # commute distance is measured from here
+  commute_radius_km: 50        # on-site/hybrid roles beyond this are penalized
+  remote_only: false           # true -> only remote roles pass the location check
+  relocation: false            # true -> location is never penalized
+  city_coords: {}              # only for cities the built-in table lacks, e.g. {Graz: [47.07, 15.44]}

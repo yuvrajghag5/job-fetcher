@@ -18,11 +18,14 @@ Read self-coverage as "did I sell what I have?" and JD-fit as "how much of what
 they want do I have?". They answer different questions; don't conflate them.
 
 Things worth knowing:
+  • The field vocabulary is profile-driven. profile.yaml -> `domain:` (written at
+    onboarding) lists the hard skills postings in the candidate's field name, broad
+    domain signals, German wordings and adjacencies; see load_vocab(). A profile
+    without `domain:` falls back to the built-in data/AI/software lists.
   • German postings are matched too. profile.yaml is English but most postings are
-    not, so SKILL_SYNONYMS maps skills to common German wordings, umlauts/eszett are
-    folded automatically (ä→ae, ß→ss …), and DOMAIN_SIGNALS catches narrative German
-    JDs that describe the domain ("Datenanalysen", "Künstliche Intelligenz") without
-    listing hard-skill tokens.
+    not, so the synonyms map skills to common German wordings, umlauts/eszett are
+    folded automatically (ä→ae, ß→ss …), and the domain signals catch narrative
+    German JDs that describe the field without listing hard-skill tokens.
   • NO hard-skill overlap is reported as undefined, never as 100%. But it is NOT
     automatically called "off-domain": if the JD carries domain signals it is flagged
     as an on-domain narrative posting to review by eye, not dismissed.
@@ -71,10 +74,29 @@ SKILL_ROOT = os.path.dirname(SCRIPT_DIR)
 PROFILE_PATH = os.path.join(SKILL_ROOT, "assets", "profile", "profile.yaml")
 MASTER_CV_PATH = os.path.join(SKILL_ROOT, "assets", "profile", "master_cv.md")
 
-# Common data/AI stack terms used to surface hard requirements the posting names.
-# Any of these NOT in the candidate's profile becomes a "posting also asks for"
-# gap (informational — never added to the CV).
-COMMON_SKILLS = {
+# ---------------------------------------------------------------------------
+#  FIELD VOCABULARY  -  profile-driven, with a built-in data/AI/software fallback
+# ---------------------------------------------------------------------------
+# The word lists below (hard skills a posting may name, broad domain signals,
+# German wordings, adjacencies) are FIELD-SPECIFIC. A mechanical engineer, a
+# marketing student and a data scientist each need different ones. So the active
+# vocabulary comes from profile.yaml -> `domain:` (written during onboarding, see
+# SKILL.md step 0), via load_vocab(profile):
+#
+#   domain:
+#     field_skills: [...]        # hard skills/tools postings in the field name
+#     signals: [...]             # broad EN + DE terms that say "this is my field"
+#     synonyms: {skill: [...]}   # German/variant wordings of the candidate's skills
+#     adjacent: {jd_skill: [...]}# near-misses to LABEL (never credit)
+#     include_builtin_vocab: false  # true = also merge the BUILTIN_* lists below
+#
+# A profile with NO `domain:` section uses the BUILTIN_* lists unchanged, so older
+# profiles behave exactly as before.
+
+# Built-in data/AI/software stack terms. Any of these the posting names that is NOT
+# in the candidate's profile becomes a "posting also asks for" gap (informational -
+# never added to the CV).
+BUILTIN_COMMON_SKILLS = {
     # languages / core
     "python", "r", "sql", "java", "scala", "c++", "c#", "javascript", "typescript",
     "node.js", "go", "golang", "rust", "bash", "shell scripting", "powershell", "vba",
@@ -116,8 +138,8 @@ AMBIGUOUS_SHORT = {
 
 # Broad domain terms (EN + DE). Used only when there is NO hard-skill overlap, to
 # tell a genuinely off-domain posting apart from an on-domain one written as German
-# narrative prose that simply never lists tool names.
-DOMAIN_SIGNALS = {
+# narrative prose that simply never lists tool names. (Built-in = data/AI.)
+BUILTIN_DOMAIN_SIGNALS = {
     "data science", "data analytics", "data analysis", "machine learning",
     "artificial intelligence", "analytics", "statistics", "data mining",
     "datenanalyse", "datenanalysen", "datenauswertung", "datengetrieben",
@@ -127,7 +149,7 @@ DOMAIN_SIGNALS = {
 
 # German (and common variant) wordings for skills the candidate genuinely has.
 # Umlauts/eszett are folded by _fold(), so ascii spellings here match both forms.
-SKILL_SYNONYMS: dict[str, tuple[str, ...]] = {
+BUILTIN_SKILL_SYNONYMS: dict[str, tuple[str, ...]] = {
     "machine learning": ("maschinelles lernen", "maschinellem lernen", "ml-modelle"),
     "deep learning": ("tiefes lernen", "neuronale netze", "neuronalen netzen"),
     "computer vision": ("bildverarbeitung", "maschinelles sehen", "bilderkennung"),
@@ -157,6 +179,37 @@ SKILL_SYNONYMS: dict[str, tuple[str, ...]] = {
     "linux": ("unix",),
 }
 
+# A skill the JD demands vs. the closest thing the candidate actually has. Only
+# used to LABEL a miss as "adjacent" in the match report -- it never earns points.
+BUILTIN_ADJACENT: dict[str, tuple[str, ...]] = {
+    "fastapi": ("flask",),
+    "postgresql": ("mysql", "mongodb"),
+    "typescript": ("javascript",),
+    "next.js": ("javascript", "react"),
+    "react": ("javascript",),
+    "kubernetes": ("docker",),
+    "django": ("flask",),
+    "redshift": ("sql",),
+    "snowflake": ("sql",),
+}
+
+# Extra technology names the anti-fabrication check polices on top of the
+# common-skills list (they show up in CVs but are not JD-gap material).
+BUILTIN_TECH_EXTRA = {
+    "next.js", "react", "vue", "angular", "svelte", "ssh", "linux", "unix",
+    "chromadb", "langchain", "llamaindex", "yolov9", "yolo", "cuda", "vader",
+    "pydantic", "outlines", "plotly", "fastf1", "tabpy", "tableau prep",
+    "hugging face", "joblib", "docker swarm", "rest api", "vector search",
+    "embeddings",
+}
+
+# Back-compat aliases: older code/tests may reference these names directly.
+COMMON_SKILLS = BUILTIN_COMMON_SKILLS
+DOMAIN_SIGNALS = BUILTIN_DOMAIN_SIGNALS
+SKILL_SYNONYMS = BUILTIN_SKILL_SYNONYMS
+ADJACENT = BUILTIN_ADJACENT
+TECH_VOCAB = BUILTIN_COMMON_SKILLS | BUILTIN_TECH_EXTRA
+
 
 def _fold(s: str) -> str:
     """Lowercase and fold German umlauts/eszett to ascii so 'Ausreißer' and
@@ -165,6 +218,52 @@ def _fold(s: str) -> str:
     for a, b in (("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("ß", "ss")):
         s = s.replace(a, b)
     return s
+
+
+def _as_list(node) -> list[str]:
+    """A YAML value that should be a list of strings (a lone string is allowed)."""
+    if node is None:
+        return []
+    if isinstance(node, (str, int, float)):
+        node = [node]
+    return [str(x).strip() for x in node if str(x).strip()]
+
+
+def load_vocab(profile: dict | None) -> dict:
+    """The active field vocabulary for this candidate (see FIELD VOCABULARY above).
+
+    Returns {'common', 'signals', 'synonyms', 'adjacent', 'tech'}. Profile entries
+    come first; the built-in data/AI/software lists are merged in when the profile
+    defines no field vocabulary of its own (no `domain:` section, or only empty
+    lists - back-compat) or sets include_builtin_vocab: true."""
+    dom = (profile or {}).get("domain") or {}
+    has_own = any(dom.get(k) for k in ("field_skills", "signals", "synonyms", "adjacent"))
+    use_builtin = bool(dom.get("include_builtin_vocab")) or not has_own
+
+    common = {s.lower() for s in _as_list(dom.get("field_skills"))}
+    signals = {s.lower() for s in _as_list(dom.get("signals"))}
+    synonyms: dict[str, tuple[str, ...]] = {}
+    for k, v in (dom.get("synonyms") or {}).items():
+        synonyms[str(k).strip().lower()] = tuple(s.lower() for s in _as_list(v))
+    adjacent: dict[str, tuple[str, ...]] = {}
+    for k, v in (dom.get("adjacent") or {}).items():
+        adjacent[str(k).strip().lower()] = tuple(s.lower() for s in _as_list(v))
+
+    # Fabrication policing only flags terms absent from master_cv.md, so a wider
+    # list is strictly safer: always include the built-in tech names too (minus the
+    # ambiguous short tokens, which would fire on ordinary prose like "to go").
+    tech = set(common) | {t for t in BUILTIN_COMMON_SKILLS | BUILTIN_TECH_EXTRA
+                          if t not in AMBIGUOUS_SHORT}
+    if use_builtin:
+        common |= BUILTIN_COMMON_SKILLS
+        signals |= BUILTIN_DOMAIN_SIGNALS
+        for k, v in BUILTIN_SKILL_SYNONYMS.items():
+            synonyms[k] = tuple(dict.fromkeys(synonyms.get(k, ()) + v))
+        for k, v in BUILTIN_ADJACENT.items():
+            adjacent[k] = tuple(dict.fromkeys(adjacent.get(k, ()) + v))
+        tech |= BUILTIN_COMMON_SKILLS | BUILTIN_TECH_EXTRA
+    return {"common": common, "signals": signals, "synonyms": synonyms,
+            "adjacent": adjacent, "tech": tech}
 
 
 def flatten_skills(profile: dict) -> set[str]:
@@ -209,26 +308,28 @@ def short_token_present(orig_desc: str, tok: str) -> bool:
     return False
 
 
-def synonyms_for(skill: str) -> tuple[str, ...]:
+def synonyms_for(skill: str, synonyms: dict | None = None) -> tuple[str, ...]:
     """German/variant wordings for a profile skill, matched by substring so
-    'Retrieval-Augmented Generation (RAG)' picks up the 'rag' entry."""
+    'Retrieval-Augmented Generation (RAG)' picks up the 'rag' entry. `synonyms` is
+    the active vocabulary's map (load_vocab); defaults to the built-in one."""
+    table = BUILTIN_SKILL_SYNONYMS if synonyms is None else synonyms
     s = skill.lower()
     out: list[str] = []
-    for key, alts in SKILL_SYNONYMS.items():
+    for key, alts in table.items():
         if key in s or s in key:
             out.extend(alts)
     return tuple(dict.fromkeys(out))
 
 
-def mentions_skill(text: str, skill: str) -> bool:
+def mentions_skill(text: str, skill: str, synonyms: dict | None = None) -> bool:
     """True if the text names this skill in English or a known German wording."""
     if mentions(text, skill):
         return True
-    return any(mentions(text, alt) for alt in synonyms_for(skill))
+    return any(mentions(text, alt) for alt in synonyms_for(skill, synonyms))
 
 
 def gap_present(desc: str, term: str) -> bool:
-    """Does the posting name this COMMON_SKILLS term? Ambiguous short tokens go
+    """Does the posting name this field-skills term? Ambiguous short tokens go
     through the stricter case-sensitive surface-form check."""
     if term in AMBIGUOUS_SHORT:
         return short_token_present(desc, term)
@@ -245,23 +346,14 @@ def gap_present(desc: str, term: str) -> bool:
 
 MATCH_WEIGHTS = {"must": 70, "nice": 20, "location": 10}
 
-# A skill the JD demands vs. the closest thing the candidate actually has. Only
-# used to LABEL a miss as "adjacent" in the report -- it never earns points.
-ADJACENT = {
-    "fastapi": ("flask",),
-    "postgresql": ("mysql", "mongodb"),
-    "typescript": ("javascript",),
-    "next.js": ("javascript", "react"),
-    "react": ("javascript",),
-    "kubernetes": ("docker",),
-    "django": ("flask",),
-    "redshift": ("sql",),
-    "snowflake": ("sql",),
-}
+# (Adjacency labels live in the field vocabulary: BUILTIN_ADJACENT / profile
+# domain.adjacent, see load_vocab.)
 
-# Coordinates (lat, lon) for German cities we search. Keys are umlaut-folded
+# Coordinates (lat, lon) for common German cities. Keys are umlaut-folded
 # lowercase (see _fold). Enough for a haversine commute-distance estimate with no
 # geocoding dependency; unknown cities fall back to a neutral location score.
+# A candidate elsewhere adds their own under profile.yaml -> matching.city_coords
+# (e.g. {"Graz": [47.07, 15.44]}), which extends this table.
 CITY_COORDS = {
     "mannheim": (49.4875, 8.4660), "heidelberg": (49.3988, 8.6724),
     "ludwigshafen": (49.4741, 8.4400), "karlsruhe": (49.0069, 8.4037),
@@ -313,15 +405,28 @@ def haversine(a: tuple[float, float], b: tuple[float, float]) -> float:
     return 2 * r * math.asin(min(1.0, math.sqrt(h)))
 
 
-def city_coords(name: str | None) -> tuple[float, float] | None:
+def coords_table(profile: dict | None) -> dict:
+    """CITY_COORDS extended with the candidate's own matching.city_coords."""
+    extra = ((profile or {}).get("matching") or {}).get("city_coords") or {}
+    table = dict(CITY_COORDS)
+    for name, ll in extra.items():
+        try:
+            table[_fold(str(name).strip())] = (float(ll[0]), float(ll[1]))
+        except (TypeError, ValueError, IndexError):
+            continue  # malformed entry: ignore rather than crash the gate
+    return table
+
+
+def city_coords(name: str | None, table: dict | None = None) -> tuple[float, float] | None:
     """Best-effort (lat, lon) for a location string; None if no known city matches."""
     if not name:
         return None
+    table = CITY_COORDS if table is None else table
     folded = _fold(name)
     # longest key first so 'ludwigshafen' wins over a hypothetical shorter substring
-    for key in sorted(CITY_COORDS, key=len, reverse=True):
+    for key in sorted(table, key=len, reverse=True):
         if re.search(rf"(?<![a-z]){re.escape(key)}(?![a-z])", folded):
-            return CITY_COORDS[key]
+            return table[key]
     return None
 
 
@@ -378,16 +483,19 @@ def leaf_skills(profile: dict) -> set[str]:
     return {s for s in out if s and len(s) > 1}
 
 
-def _section_hits(text: str, skills: set[str]) -> tuple[list[str], list[str]]:
+def _section_hits(text: str, skills: set[str],
+                  common: set[str] | None = None) -> tuple[list[str], list[str]]:
     """(candidate skills this span names, required skills it names that the candidate
     does NOT have). EXACT matching only -- no domain-synonym or adjacency credit:
     a requirement counts as MISSING unless the candidate genuinely has that same
     skill, so JD 'PostgreSQL' is missing though the candidate has 'SQL', and
     'FastAPI' is missing though they have 'Flask'. (Whole-word matching still credits
-    the profile's 'REST APIs' against a JD 'REST API'.)"""
+    the profile's 'REST APIs' against a JD 'REST API'.) `common` is the active
+    field-skills list (load_vocab); defaults to the built-in one."""
+    common = BUILTIN_COMMON_SKILLS if common is None else common
     joined = " " + " ".join(sorted(skills)) + " "
     matched = sorted({s for s in skills if mentions(text, s)}, key=str.lower)
-    gaps = sorted({c for c in COMMON_SKILLS
+    gaps = sorted({c for c in common
                    if gap_present(text, c) and not mentions(joined, c)},
                   key=str.lower)
     return matched, gaps
@@ -412,8 +520,9 @@ def location_fit(job, profile: dict) -> dict:
     text = _fold(loc_str + " " + (job["description"] or "")[:600])
     is_remote = any(mk in text for mk in REMOTE_MARKERS)
     is_hybrid = "hybrid" in text
-    base = city_coords(base_name)
-    jc = city_coords(loc_str) or city_coords((job["description"] or "")[:400])
+    table = coords_table(profile)
+    base = city_coords(base_name, table)
+    jc = city_coords(loc_str, table) or city_coords((job["description"] or "")[:400], table)
     dist = round(haversine(base, jc)) if (base and jc) else None
 
     if remote_only and not is_remote:
@@ -448,10 +557,11 @@ def score_match(job, profile: dict) -> dict:
     """Deterministic 0-100 match score + structured breakdown. Exact overlap only."""
     desc = job["description"] or ""
     skills = leaf_skills(profile)              # leaf skills only (no category keys)
+    vocab = load_vocab(profile)                # field-specific requirement vocabulary
     reqs = parse_requirements(desc)
 
-    must_matched, must_missing = _section_hits(reqs["must"], skills)
-    nice_matched, nice_missing = _section_hits(reqs["nice"], skills)
+    must_matched, must_missing = _section_hits(reqs["must"], skills, vocab["common"])
+    nice_matched, nice_missing = _section_hits(reqs["nice"], skills, vocab["common"])
 
     # must-have coverage; if the must span names no hard skills, fall back to
     # whole-JD coverage so a narrative JD still produces a number.
@@ -459,7 +569,7 @@ def score_match(job, profile: dict) -> dict:
     if must_total:
         must_frac = len(must_matched) / must_total
     else:
-        all_matched, all_gaps = _section_hits(desc, skills)
+        all_matched, all_gaps = _section_hits(desc, skills, vocab["common"])
         denom = len(all_matched) + len(all_gaps)
         must_frac = (len(all_matched) / denom) if denom else 0.4  # thin JD: neutral-ish
 
@@ -480,7 +590,7 @@ def score_match(job, profile: dict) -> dict:
     prof_lower = {s.lower() for s in skills}
     adjacent = {}
     for miss in must_missing + nice_missing:
-        near = [a for a in ADJACENT.get(miss, ()) if a in prof_lower
+        near = [a for a in vocab["adjacent"].get(miss, ()) if a in prof_lower
                 or any(a in s.lower() for s in skills)]
         if near:
             adjacent[miss] = near
@@ -535,15 +645,8 @@ NUM_RE = re.compile(r"\d[\d.,]*\d|\d")
 # date-shaped tokens are stripped before number policing (letter date, ISO dates)
 DATE_RE = re.compile(r"\b\d{1,2}\.\d{1,2}\.\d{2,4}\b|\b\d{4}-\d{2}-\d{2}\b|\b\d{4}/\d{1,2}/\d{1,2}\b")
 
-# Technology vocabulary policed by verify: the ATS COMMON_SKILLS plus a few names
-# that show up in CVs but aren't in the JD-gap list.
-TECH_VOCAB = COMMON_SKILLS | {
-    "next.js", "react", "vue", "angular", "svelte", "ssh", "linux", "unix",
-    "chromadb", "langchain", "llamaindex", "yolov9", "yolo", "cuda", "vader",
-    "pydantic", "outlines", "plotly", "fastf1", "tabpy", "tableau prep",
-    "hugging face", "joblib", "docker swarm", "rest api", "vector search",
-    "embeddings",
-}
+# Technology vocabulary policed by verify = load_vocab(profile)["tech"]: the
+# profile's field skills plus the built-in tech names (always on - see load_vocab).
 
 
 def _norm_num(s: str) -> str:
@@ -588,7 +691,8 @@ def verify_no_fabrication(master: str, generated: str, profile: dict | None = No
                       if n and n not in master_nums and n not in allow_nums)
 
     prof_skills = {s.lower() for s in flatten_skills(profile or {})}
-    bad_tech = sorted(t for t in TECH_VOCAB
+    tech_vocab = load_vocab(profile)["tech"]
+    bad_tech = sorted(t for t in tech_vocab
                       if mentions(generated, t) and not mentions(master, t)
                       and t.lower() not in prof_skills
                       and not (allow_text and mentions(allow_text, t)))
@@ -644,22 +748,24 @@ def check(job_id: int, cv_path: str, db_path: str) -> tuple[float | None, dict]:
 
     profile = yaml.safe_load(open(PROFILE_PATH, encoding="utf-8")) or {}
     skills = flatten_skills(profile)
+    vocab = load_vocab(profile)
+    syn = vocab["synonyms"]
 
     # skills the posting asks for AND the candidate genuinely has
     # (English or German wording — postings are often German, the profile is not)
-    wanted = sorted({s for s in skills if mentions_skill(desc, s)}, key=str.lower)
-    covered = [s for s in wanted if mentions_skill(cv, s)]
+    wanted = sorted({s for s in skills if mentions_skill(desc, s, syn)}, key=str.lower)
+    covered = [s for s in wanted if mentions_skill(cv, s, syn)]
     missing = [s for s in wanted if s not in covered]
 
     # hard requirements the posting names that aren't in the profile at all
     prof_lower = {s.lower() for s in skills}
-    gaps = sorted({c for c in COMMON_SKILLS
+    gaps = sorted({c for c in vocab["common"]
                    if gap_present(desc, c) and c not in prof_lower
                    and not any(c in s.lower() or s.lower() in c for s in skills)},
                   key=str.lower)
 
     # broad domain terms present when there is no hard-skill overlap to judge on
-    domain_hits = sorted({d for d in DOMAIN_SIGNALS if mentions(desc, d)}, key=str.lower)
+    domain_hits = sorted({d for d in vocab["signals"] if mentions(desc, d)}, key=str.lower)
 
     # 1) SELF-COVERAGE: of your matching skills, how many made it onto the CV.
     #    None (not 1.0) when the posting names none of your skills — an empty
@@ -673,7 +779,7 @@ def check(job_id: int, cv_path: str, db_path: str) -> tuple[float | None, dict]:
     return self_coverage, {"job": job, "cv": cv, "cv_path": cv_path, "desc": desc,
                            "wanted": wanted, "covered": covered, "missing": missing,
                            "gaps": gaps, "domain_hits": domain_hits,
-                           "jd_hard": jd_hard, "jd_fit": jd_fit}
+                           "jd_hard": jd_hard, "jd_fit": jd_fit, "synonyms": syn}
 
 
 def extract_pdf_text(path: str) -> str | None:
@@ -752,7 +858,8 @@ def run_coverage(args) -> int:
             else:
                 rel = os.path.relpath(args.pdf, SKILL_ROOT)
                 # skills visible in cv.md but lost when the PDF is parsed
-                dropped = [s for s in r["covered"] if not mentions_skill(pdf_text, s)]
+                dropped = [s for s in r["covered"]
+                           if not mentions_skill(pdf_text, s, r["synonyms"])]
                 ratio = len(pdf_text.strip()) / max(len(r["cv"].strip()), 1)
                 print(f"  PDF parse check ({rel}):")
                 if ratio < 0.3:

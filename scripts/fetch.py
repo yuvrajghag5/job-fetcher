@@ -102,7 +102,8 @@ ADZUNA_URL = "https://api.adzuna.com/v1/api/jobs/{country}/search/{page}"
 REMOTE_ALIASES = {"remote", "homeoffice", "home office", "home-office", "telearbeit"}
 
 # Generic tokens dropped when deriving *distinctive domain* keywords from role
-# strings — so feed filtering keys on "data/ai/ml/science", not "engineer/werkstudent".
+# strings — so feed filtering keys on the field words ("data", "marketing",
+# "maschinenbau", ...), not on "engineer/werkstudent".
 _ROLE_STOPWORDS = {
     "werkstudent", "working", "student", "intern", "internship", "praktikum",
     "praktikant", "w", "m", "d", "f", "x", "and", "&",

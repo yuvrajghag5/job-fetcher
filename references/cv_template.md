@@ -14,9 +14,11 @@
 
   RULES (do not break)
   • NO Summary section. The CV starts at Skills, straight after the contact line.
-  • Include ALL of the candidate's projects from master_cv.md - do NOT drop any.
-    Order them most-relevant-to-this-posting first; rephrase each project's angle
-    toward the role, but every project stays on the CV.
+  • Include ALL of the candidate's work experience and ALL projects from
+    master_cv.md - do NOT drop any. Order them most-relevant-to-this-posting first;
+    rephrase each entry's angle toward the role, but every entry stays on the CV.
+  • Experience / Projects: if master_cv.md has no entries for one of them, delete
+    that whole section (heading included) - never invent filler.
   • Never fabricate. Reorder, select and rephrase from master_cv.md only.
   • Mirror the posting's exact keywords ONLY when they are genuinely true (ATS).
   • DASHES: never use an em-dash (—) or en-dash (–). Always a plain hyphen (-),
@@ -24,10 +26,11 @@
   • Education and Certifications stay factual - reorder, never invent.
   • ATS-friendly: plain markdown only. No tables, no columns, no images.
   • LENGTH: the finished CV must fill EXACTLY TWO pages - not 1.5, not 2.5. With
-    all projects included it should land near two full pages; tune bullet count and
+    all entries included it should land near two full pages; tune bullet count and
     wording so page two is comfortably filled and nothing spills onto a third page.
     Always render and check the page count before finishing.
-  • Section order is FIXED: Skills -> Projects -> Education -> Certifications.
+  • Section order is FIXED: Skills -> Experience -> Projects -> Education ->
+    Certifications (minus any section master_cv.md has nothing for).
 
   LETTERHEAD / md2pdf CONTRACT (keep this exact shape so the PDF styles right)
   • Line 1: "# Full Name"           -> rendered as the name (H1)
@@ -39,11 +42,12 @@
 # {{FULL_NAME}}
 
 {{TARGET_ROLE_LINE}}
-<!-- subtitle: mirror the posting's role, e.g. "Werkstudent Data Science" or
-     "Data Analytics · Working Student". Keep it short (2-5 words). -->
+<!-- subtitle: mirror the posting's role, e.g. "Werkstudent Konstruktion" or
+     "Marketing · Working Student". Keep it short (2-5 words). -->
 
-{{CITY}} · {{PHONE}} · {{EMAIL}} · [GitHub]({{GITHUB_URL}}) · [LinkedIn]({{LINKEDIN_URL}})
-<!-- contact strip: one line, " · "-separated. Always include GitHub and LinkedIn. -->
+{{CITY}} · {{PHONE}} · {{EMAIL}} · [LinkedIn]({{LINKEDIN_URL}}) · [GitHub]({{GITHUB_URL}})
+<!-- contact strip: one line, " · "-separated. Always include LinkedIn; include
+     GitHub only if profile.yaml -> contact.github is set (drop it otherwise). -->
 
 ---
 
@@ -56,9 +60,20 @@
 - **{{Category}}:** {{skills}}
 - **{{Category}}:** {{skills}}
 - **Languages:** {{LANGUAGES}}
-<!-- Take the levels from profile.yaml -> constraints (english, german_level).
-     Canonical phrasing, used identically in the cover letter:
-     "English - C2 (full professional proficiency); German - A1 (learning)" -->
+<!-- Take the levels from profile.yaml -> constraints (english, german_level, and
+     any other languages in master_cv.md). Use one phrasing, identical in the cover
+     letter, e.g. "English - C2 (full professional proficiency); German - B1". -->
+
+---
+
+## Experience
+
+<!-- ALL jobs / internships / working-student roles from master_cv.md, reverse-
+     chronological. Delete this whole section if master_cv.md has none. -->
+
+### {{Job Title}} - {{Employer}}, {{City}} · {{start - end}}
+- {{Responsibility or result, tools/methods used, traceable to master_cv.md}}
+- {{Responsibility or result}}
 
 ---
 
@@ -66,7 +81,8 @@
 
 <!-- ALL projects from master_cv.md, ordered most-relevant-first. Retitle the angle
      toward the role. Start each bullet with a strong past-tense verb; quantify where
-     the master CV supports it. Do NOT drop any project - the full list must appear. -->
+     the master CV supports it. Do NOT drop any project - the full list must appear.
+     Delete this whole section if master_cv.md has no projects. -->
 
 ### {{Project Title}} - {{angle for this role}} · {{date}}
 - {{Action + tech + outcome, traceable to master_cv.md}}

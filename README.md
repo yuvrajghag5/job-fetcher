@@ -4,8 +4,14 @@ A [Claude Code](https://claude.com/claude-code) **skill** that runs an end-to-en
 job-search loop:
 
 ```
-FETCH → RANK → REVIEW → TAILOR → APPLY → TRACK
+ONBOARD (once) → FETCH → RANK → REVIEW → TAILOR → APPLY → TRACK
 ```
+
+**It works for any field.** On first use it reads your CV and asks a few questions
+(what you want next, employment type, location, languages), then derives the
+role titles to search for, the ranking criteria and the keyword vocabulary from
+*your* background — a mechanical-engineering student, a marketing graduate and a
+data-science student each get their own setup.
 
 **Claude itself is the intelligence.** It scores each job for fit and writes a
 tailored CV + cover letter *in-context*, grounded only in your real profile — no
@@ -58,15 +64,15 @@ same loop (rank → review → tailor → apply → track). In Claude Code you c
 
 | Path | What it is |
 |------|-----------|
-| `SKILL.md` | The skill definition Claude reads: the 6-step workflow, the fit-scoring rubric, and tailoring guidance. |
-| `search_config.example.yaml` | Template for **the one place to change what gets fetched** — roles, locations, sources, radius, recency. Copy to `search_config.yaml` (git-ignored). |
+| `SKILL.md` | The skill definition Claude reads: onboarding (step 0), the 6-step loop, the profile-driven fit-scoring rubric, and tailoring guidance. |
+| `search_config.example.yaml` | Template for **the one place to change what gets fetched** — roles, locations, sources, radius, recency. Onboarding writes `search_config.yaml` (git-ignored) from your background. |
 | `.env.example` | Template for the optional API keys (`JSEARCH_API_KEY`, `ADZUNA_APP_ID`/`ADZUNA_APP_KEY`). Copy to `.env`. |
-| `assets/profile/*.example.*` | Templates. Copy to `profile.yaml` + `master_cv.md` and fill in your details (these stay local / git-ignored). |
+| `assets/profile/*.example.*` | Templates for `profile.yaml` (background, targets, skills, constraints, field vocabulary) + `master_cv.md`. Onboarding fills them from your CV (they stay local / git-ignored). |
 | `scripts/db.py` | SQLite schema + status state machine; two-level dedup and job expiry. |
 | `scripts/fetch.py` | Multi-source fetch (bundesagentur · arbeitnow · jsearch · adzuna) → normalize → dedup → insert, with retry/backoff. |
 | `scripts/add_job.py` | **Manual intake** — add a job from a pasted JD (LinkedIn/StepStone/Indeed/Xing) into the same pipeline. |
 | `scripts/insights.py` | Pipeline health — funnel, stall detector, score distribution, staleness, source ROI, outcome rates. |
-| `scripts/ats_check.py` | Keyword-coverage gate: does a tailored CV surface the real skills the posting asks for? |
+| `scripts/ats_check.py` | Match gate, keyword coverage and anti-fabrication check. Its field vocabulary comes from `profile.yaml` → `domain` (built-in data/AI/software lists as fallback). |
 | `scripts/track.py` | Record application outcomes; show the pipeline board. |
 | `scripts/dashboard.py` | Generate the applications dashboard (`state/dashboard.html`) from `references/dashboard_template.html`; publish as an Artifact. |
 | `scripts/md2pdf.py` | Convert a tailored `.md` to a styled PDF (via headless Chrome/Edge). |
@@ -115,14 +121,14 @@ From the installed skill folder:
 # 1. install deps
 pip install -r requirements.txt
 
-# 2. create your private profile from the templates (these are git-ignored)
-cp assets/profile/profile.example.yaml   assets/profile/profile.yaml
-cp assets/profile/master_cv.example.md    assets/profile/master_cv.md
-#   → edit both with your real details. master_cv.md is the source of truth for tailoring.
-
-# 3. choose what to search for
-cp search_config.example.yaml search_config.yaml
-#   → edit it: set `roles`, `locations`, and `sources` (also git-ignored)
+# 2. + 3. profile and search config: let Claude do it (recommended).
+#   Open Claude Code and say "set up my job search" - then paste your CV or give
+#   its file path. Claude asks a few questions and writes profile.yaml,
+#   master_cv.md and search_config.yaml (all git-ignored) for you to confirm.
+#   By hand instead: copy the three *.example.* files and fill them in:
+#     cp assets/profile/profile.example.yaml assets/profile/profile.yaml
+#     cp assets/profile/master_cv.example.md  assets/profile/master_cv.md
+#     cp search_config.example.yaml           search_config.yaml
 
 # 4. (optional) enable the keyed sources
 cp .env.example .env
@@ -150,7 +156,8 @@ Full step-by-step with screenshots of every file to edit: [`SETUP.md`](SETUP.md)
 Open Claude Code in the skill folder (or anywhere, if installed as a personal
 skill) and say things like:
 
-- *"find jobs"* / *"any new werkstudent data science roles"*
+- *"set up my job search"* + your CV → onboarding (first time, or when your goals change)
+- *"find jobs"* / *"any new working-student roles"*
 - *"rank these"* → review the shortlist → *"approve 1 and 4"*
 - *"tailor my CV for job 1"* → *"make PDFs"*
 - *"I applied to job 1"* / *"what's the status of my applications?"*
@@ -192,14 +199,16 @@ cutoff. All state lives in `state/jobs.db`, so you can stop and resume any time.
 
 ## Change what gets fetched — `search_config.yaml`
 
-Copy the template first (`cp search_config.example.yaml search_config.yaml`); your
-copy is git-ignored, so you can pull updates without conflicts. It is the single
-knob for retargeting the search to any person:
+Onboarding writes it for you (role titles in German and English, derived from
+your field and experience); your copy is git-ignored, so you can pull updates
+without conflicts. It is the single knob for retargeting the search — edit it by
+hand, or ask Claude to re-run onboarding when your goals change:
 
 ```yaml
-roles:
-  - Werkstudent Data Science
-  - Working Student AI Engineer
+roles:                       # e.g. for a mechanical-engineering student
+  - Werkstudent Konstruktion
+  - Working Student Mechanical Engineering
+  - Praktikum Maschinenbau
 locations:
   - Your City
   - remote
@@ -250,10 +259,14 @@ publicly, see the verification snippet in [`SETUP.md`](SETUP.md#privacy).
 
 Claude scores each job 0–100 by an additive rubric (domain match, skills overlap,
 employment-type fit, seniority, language/location) and then applies caps that
-encode your `constraints` (e.g. full-time-only, senior, or German-fluency-required
-roles get down-ranked for an early-career A1-German Werkstudent). It always reads
-the **full** job description before scoring, and it **never fabricates**
-experience you don't have. See the rubric in `SKILL.md`.
+encode your `constraints`. Every criterion is measured against **your** profile:
+"domain match" means your target fields from onboarding, "seniority fit" means
+your years of experience, and the language cap uses your real German/English
+levels (e.g. a German-fluency-required role is down-ranked for an A2 speaker but
+not for a C1 speaker). A deterministic match gate then checks the posting's
+must-haves against the skills you really have. It always reads the **full** job
+description before scoring, and it **never fabricates** experience you don't
+have. See the rubric in `SKILL.md`.
 
 ---
 

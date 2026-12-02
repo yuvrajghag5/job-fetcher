@@ -1,15 +1,18 @@
 ---
 name: job-fetcher
 description: >-
-  Runs the user's END-TO-END job-search loop — fetch → rank → review → tailor →
-  apply → track — for a Werkstudent / early-career data-science & AI candidate in
-  Germany. USE THIS SKILL PROACTIVELY, do not just answer in prose, whenever the
+  Runs the user's END-TO-END job-search loop — onboard → fetch → rank → review →
+  tailor → apply → track — for a student / early-career candidate in Germany, in
+  ANY field: the roles searched for, the ranking and the keyword checks are all
+  derived from the user's own CV and answers at onboarding, never from a fixed
+  field. USE THIS SKILL PROACTIVELY, do not just answer in prose, whenever the
   user says anything like "find jobs", "find me a job", "job search", "search for
-  jobs", "any new jobs", "fetch jobs", "data science jobs", "AI jobs",
-  "werkstudent", "working student", "internship", "Praktikum", "Bewerbung",
-  "rank these jobs", "shortlist", "which jobs should I apply to", "tailor my CV",
-  "tailor my resume", "tailor a cover letter", "apply to this", or asks about the
-  status / outcomes of their applications. ALSO use it whenever the user PASTES a
+  jobs", "any new jobs", "fetch jobs", "<field> jobs", "set up my job search",
+  "here is my CV/resume", "werkstudent", "working student", "internship",
+  "Praktikum", "Bewerbung", "rank these jobs", "shortlist", "which jobs should I
+  apply to", "tailor my CV", "tailor my resume", "tailor a cover letter", "apply
+  to this", or asks about the status / outcomes of their applications. On first
+  use (no profile yet) it starts with ONBOARDING (step 0). ALSO use it whenever the user PASTES a
   job description (e.g. copied from LinkedIn, StepStone, Indeed or Xing) — those
   portals cannot be fetched automatically, so the user supplies the JD and it
   enters the same pipeline via scripts/add_job.py (see step 1b). Claude ITSELF is
@@ -24,26 +27,34 @@ description: >-
 
 # job-fetcher
 
-A human-in-the-loop job-search assistant for a Werkstudent / early-career
-data-science & AI candidate in Germany. **You (Claude) are the model** — you do
-the judgment work (fit scoring, CV/cover-letter tailoring) directly in-context by
-reading this file and the profile. The Python scripts only do deterministic work:
-fetching, dedup, SQLite storage, and status tracking. Never call an external LLM
-API.
+A human-in-the-loop job-search assistant for a student / early-career candidate
+in Germany, in **any field**. Nothing in this workflow assumes a field: *what*
+gets searched for, *how* jobs are ranked and *which* keywords are checked all come
+from the user's own CV and answers, captured once at **onboarding (step 0)** into
+`profile.yaml`, `master_cv.md` and `search_config.yaml`. **You (Claude) are the
+model** — you do the judgment work (onboarding, fit scoring, CV/cover-letter
+tailoring) directly in-context by reading this file and the profile. The Python
+scripts only do deterministic work: fetching, dedup, SQLite storage, and status
+tracking. Never call an external LLM API.
 
 ## Files
 
 - `search_config.yaml` — **the single place** that defines what gets fetched
-  (created by the user from `search_config.example.yaml`; git-ignored):
-  `roles`, `locations`, `sources` (bundesagentur · arbeitnow · jsearch), and
-  fetch tuning (radius, recency). Edit this to retarget the search; `fetch.py`
-  reads it. The `jsearch` source (LinkedIn/Indeed) needs `JSEARCH_API_KEY` in a
-  local `.env` (auto-loaded) and skips itself if unset — mind its small free quota.
-- `assets/profile/profile.yaml` — who the candidate is: skills, strengths, and
-  **constraints** (German A1, Werkstudent 20h cap, early-career). Drives your
-  ranking. Read it, don't regenerate it.
-- `assets/profile/master_cv.md` — the full CV. Tailoring rewrites **from** this;
-  never invent content not traceable to it.
+  (written at onboarding from `search_config.example.yaml`; git-ignored):
+  `roles` (derived from the user's background), `locations`, `sources`
+  (bundesagentur · arbeitnow · jsearch · adzuna), and fetch tuning (radius,
+  recency). Edit this to retarget the search; `fetch.py` reads it. The `jsearch`
+  source (LinkedIn/Indeed) needs `JSEARCH_API_KEY` in a local `.env` (auto-loaded)
+  and skips itself if unset — mind its small free quota.
+- `assets/profile/profile.yaml` — who the candidate is (written at onboarding):
+  `background` (field of study, degree, experience areas), `targets` (fields and
+  role titles they want, adjacent fields, roles to avoid), `skills`, `strengths`,
+  **`constraints`** (language levels, employment type, seniority, hours) and
+  `domain` (their field's keyword vocabulary for `ats_check.py`). Drives your
+  ranking. Read it; only regenerate it in step 0.
+- `assets/profile/master_cv.md` — the full CV (built at onboarding from the CV the
+  user supplies). Tailoring rewrites **from** this; never invent content not
+  traceable to it.
 - `scripts/db.py` — SQLite schema + status state machine (single source of truth).
   Also does two-level dedup (exact + source-independent fingerprint) and job expiry.
 - `scripts/fetch.py` — multi-source fetch → normalize → dedup → insert, with retry/
@@ -96,13 +107,88 @@ This skill runs a lot of mechanical steps. Keep the conversation tight:
 - **Surface only decision-relevant caveats** — 1–3 bullets max (e.g. a genuine
   blocker like German level, a location problem). Don't list every consideration.
 - **Don't re-summarize.** Say each thing once. No recap walls.
-- The PAUSES themselves are non-negotiable (see steps 3 and 5) — being concise
+- The PAUSES themselves are non-negotiable (see steps 0, 3 and 5) — being concise
   means shorter messages, not skipping the human-in-the-loop checkpoints.
 
-## The 6-step workflow
+## The workflow: step 0 once, then steps 1–6 on repeat
 
-Run these in order. **Respect the two PAUSE points** — do not steamroll past the
+Run these in order. **Respect the PAUSE points** — do not steamroll past the
 user.
+
+### 0. ONBOARDING — tailor the whole setup to THIS user  *(you ↔ user, then **PAUSE**)*
+
+**Run this first whenever** any of `assets/profile/profile.yaml`,
+`assets/profile/master_cv.md` or `search_config.yaml` is missing or still the
+shipped template (e.g. `name: Your Name`, roles like `Werkstudent <Your Field>`,
+placeholder cities) — and also when the user says their CV/goals changed, wants
+to "re-target", or is setting the skill up for someone new. Never fetch or rank
+against a template profile: the ranking would be meaningless.
+
+**0.1 Get the CV.** Ask for it in one line: paste the text, or give a file path
+(PDF / DOCX / MD). Read the WHOLE thing. It is the only source of facts about the
+user — everything you write later must trace to it or to the user's answers.
+
+**0.2 Ask only what the CV cannot tell you** — ONE message, a short numbered list,
+each item pre-filled with your best guess from the CV so the user just corrects
+it. Never ask something the CV already answers. Cover:
+1. **What they want next** — the field(s)/kinds of role, and anything to avoid.
+   Offer 2–4 concrete directions you inferred from their study, experience and
+   projects (e.g. a mechanical-engineering student with a CAD internship →
+   "design/Konstruktion, simulation, quality"), and ask which to keep.
+2. **Employment type** — Werkstudent / internship (Pflicht- or freiwilliges
+   Praktikum) / part-time / full-time / thesis; hours available; earliest start.
+3. **Where** — home city, search radius, remote OK?, open to relocating?
+4. **Work authorization** — citizen/EU, student permit, permit allowing full-time?
+5. **Languages** — German and English levels (CEFR), and whether they can work in
+   German.
+
+**0.3 Derive the setup from the CV + answers** (this is the judgment work — do it
+carefully; it decides what the user will ever see):
+- `background` — field of study, degree level, current status, years of real
+  experience, `experience_areas` (what they have actually *done*), industries.
+- `targets.fields` / `targets.adjacent_fields` / `targets.avoid` — from 0.2 item 1,
+  grounded in the background. Adjacent fields are ones the CV makes credible but
+  that are not the main goal (they earn partial ranking credit).
+- `targets.roles` **and** `search_config.yaml` `roles` — 6–12 search titles:
+  for each target field, the titles real postings use, **in German and English**,
+  prefixed for the employment type they can take (`Werkstudent …`, `Working
+  Student …`, `Praktikum …`, `Junior …`, `Trainee …`, or plain titles for
+  full-time). Base them on the user's field and experience — a business student
+  gets "Werkstudent Controlling", not "Werkstudent Data Science". Prefer common
+  title words over exotic ones (the boards match titles literally).
+- `skills` — ONLY skills the CV evidences, grouped sensibly. Never add a skill
+  because the target field expects it.
+- `constraints` — language levels, `requires_english_working_language`,
+  `seniority` (from years of experience), `employment_type`,
+  `max_hours_during_semester` (students: 20), relocation.
+- `domain` — the field vocabulary `ats_check.py` uses:
+  `field_skills` = 30–60 hard skills/tools postings in the TARGET fields commonly
+  name (lowercase; include ones the user lacks — they become the honest gap list
+  and are policed by the anti-fabrication check); `signals` = 10–25 broad English
+  **and German** field words (e.g. "konstruktion", "maschinenbau",
+  "rechnungswesen") so narrative German postings are recognised; `synonyms` =
+  German wordings of the user's OWN skills; `adjacent` = near-miss pairs to label
+  (never credit). Set `include_builtin_vocab: true` only for software/data/AI
+  profiles (the built-in lists cover that stack).
+- `matching` — `base_location` = home city; add `city_coords` for the home city
+  and nearby target cities if they are not in `ats_check.py`'s `CITY_COORDS`
+  table (lat/lon, two decimals is enough); keep `min_match_score` 65 unless the
+  user says otherwise.
+- `master_cv.md` — the user's CV re-laid in the structure of
+  `master_cv.example.md` (Summary, Skills, Experience, Projects, Education,
+  Certifications — omit sections they have nothing for). **Transcribe, never
+  embellish**: same facts, numbers, dates and wording; fix only formatting.
+- `search_config.yaml` — `roles` as above, `locations` = home city + nearby
+  cities within reach + `remote` if acceptable, `radius_km` from 0.2 item 3. For
+  non-tech fields keep `bundesagentur` first (arbeitnow is mostly tech/English).
+
+**0.4 Show, then PAUSE.** Present a compact summary — target fields, the role
+list, locations, the key constraints, the top skills, and any CV gaps you noticed
+(e.g. no German level stated) — and ask ONE question: "Save this setup? (default:
+yes)". Only after a yes, write the three files. If any of them already exists with
+real content, **do not overwrite it silently**: say which keys change and get a
+yes for that. Then run `python scripts/db.py init` (safe to re-run) and continue
+at step 1.
 
 ### 1. INTAKE — two paths into the pipeline
 
@@ -118,6 +204,8 @@ many new jobs landed, per source. To retarget the search, edit
 **Source reliability — learned the hard way, do not ignore:**
 - ✅ **bundesagentur** and **arbeitnow** are the ONLY auto sources that produce
   applyable postings. Every successful application has come from these.
+  bundesagentur covers every field; arbeitnow skews to tech and English-language
+  roles, so for non-tech profiles bundesagentur + pasted JDs carry the search.
 - ❌ **Aggregators** (jsearch, RapidJob, JobTeaser, SimplyHired, bebee,
   RemoteRocketship) yield dead links, login walls and expired postings — they have
   produced **zero** applications. Prefer `--source bundesagentur --source arbeitnow`.
@@ -155,8 +243,13 @@ good jobs are piling up unactioned.
 
 Pull every job still in `NEW` (`python scripts/db.py list NEW`, then read each
 with `db.py show <id>` — the `description` field is what you score against). Read
-`profile.yaml` `skills`, `strengths`, and especially `constraints`. Score each
-job **0–100** and give **2–4 short reasons**.
+`profile.yaml` `background`, `targets`, `skills`, `strengths`, and especially
+`constraints`. Score each job **0–100** and give **2–4 short reasons**.
+
+Every criterion below is measured against **this user's profile** — never against
+a fixed field. (Older profiles without `background`/`targets`: use the roles in
+`search_config.yaml` plus `master_cv.md` as the target, and suggest re-running
+step 0 once to add those sections.)
 
 **Scoring rubric — additive, then apply caps.**
 
@@ -164,26 +257,30 @@ Start at 0 and add:
 
 | Component | Points | How to award |
 |---|---|---|
-| **Domain match** | 0–40 | Does the *actual work* (title + description) match a target_role: data science, ML, AI/LLM, data engineering, computer vision, NLP, analytics? Full 40 = squarely one of these; ~20 = data-adjacent (BI/reporting); 0 = unrelated (sales, HR, office, generic admin) even if the title says "Werkstudent". |
-| **Skills overlap** | 0–25 | Count distinct `profile.yaml` skills (Python, scikit-learn, PyTorch, SQL, Spark, LangChain, RAG, YOLO, Docker, pandas…) that appear in the description. ~5 pts per solid hit, capped at 25. |
-| **Employment-type fit** | 0–20 | Werkstudent / working-student / intern / part-time (Teilzeit) = 20. Explicit full-time permanent (Vollzeit / Festanstellung) with no student option = 5. Unstated = 12. |
-| **Seniority fit** | 0–10 | Entry / junior / student / "keine Erfahrung nötig" = 10. Mid unstated = 6. Senior / Lead / Principal / Head / Manager, or "5+ Jahre Berufserfahrung" = 0. |
-| **Language & location fit** | 0–5 | English-friendly or English working language, and reachable (target location or genuine remote/homeoffice) = 5. German-only with no English = 1. |
+| **Domain match** | 0–40 | Does the *actual work* (title + description, not just the title) match the user's `targets.fields` / `targets.roles`? Full 40 = squarely one of them; ~25 = one of `targets.adjacent_fields`, or the work clearly uses the user's `background.experience_areas`; ~10 = loosely related; 0 = unrelated or on `targets.avoid` — even if the title says "Werkstudent". |
+| **Skills overlap** | 0–25 | Count distinct `profile.yaml` `skills` entries (leaf skills, any field: CAD tools, accounting software, lab methods, languages, frameworks…) that the description asks for. ~5 pts per solid hit, capped at 25. |
+| **Employment-type fit** | 0–20 | The posting's type is one the user can take (`constraints.employment_type`, `availability`, `work_authorization`) = 20. Unstated = 12. A type they cannot take (e.g. Vollzeit/Festanstellung for a 20h-capped student; a Werkstudent role for someone not enrolled; a Pflichtpraktikum when they need a voluntary one) = 5. |
+| **Seniority fit** | 0–10 | Matches `constraints.seniority` / `background.years_experience` = 10 (early_career: entry/junior/student/"keine Erfahrung nötig"; mid: 2–5 years; senior: lead roles). One level off = 5. Two levels above (e.g. Lead/Head/"5+ Jahre" for early_career) = 0. |
+| **Language & location fit** | 0–5 | Working language the user can do (per `constraints`) and reachable (`matching` base + radius, genuine remote, or relocation allowed) = 5. Language above their level = 1. |
 
 **Then apply caps** (take the *lowest* applicable cap — these encode the profile
 `constraints`; a job can score high on paper yet still be a poor real-world fit):
 
-- Unrelated domain (no data/AI/ML content at all) → **cap 25**.
-- Full-time permanent with **no** Werkstudent/intern/part-time option → **cap 45**
-  (candidate is limited to ~20h/week during semester).
-- Clearly senior (Lead/Head/Senior/Principal/Manager or heavy experience demand)
-  → **cap 35**.
+- Unrelated domain (none of `targets.fields` / `adjacent_fields` /
+  `experience_areas` in the actual work, or on `targets.avoid`) → **cap 25**.
+- Employment type the user **cannot** take (see the table) with no compatible
+  option mentioned → **cap 45**.
+- Two or more seniority levels above the user (Lead/Head/Principal/Manager, or an
+  experience demand far beyond `years_experience`) → **cap 35**.
 - Requires German **above the candidate's level** → **cap 40**. If the profile
   `german_level` is A1/A2, this includes not just "fluent"/C1/C2/"verhandlungssicher"/
   "fließend"/"sehr gute Deutschkenntnisse" but also plain **"gute Deutschkenntnisse"**
   and any German-only posting where the *work itself* is German-language. Only a
   stated "Grundkenntnisse"/"basic German" or an explicitly English-working-language
-  role escapes this cap.
+  role escapes this cap. At B2 and above, only C1/C2/"verhandlungssicher"
+  demands beyond their level trigger it; native/C2 speakers never hit it. The same
+  logic applies to English if `constraints.english` is below what the posting
+  demands.
 
 **Bands** (for your recommendation, not stored separately):
 `80–100` strong — recommend · `60–79` good — worth applying · `40–59`
@@ -201,8 +298,8 @@ PY
 
 Reasons must be concrete and name the **matched skills**, the **main gap**, and
 the **seniority / employment-type / visa / language** verdict — e.g.
-*"Strong ML match (Python, scikit-learn, PyTorch); but full-time permanent, not
-Werkstudent (hours conflict); German-language posting (A1 gap)."*
+*"Squarely in target field (matches SolidWorks, FMEA, GD&T); but full-time
+permanent, not Werkstudent (hours conflict); German-language posting (A2 gap)."*
 
 **Then run the deterministic match gate — REQUIRED, and it is the authority:**
 
@@ -212,7 +309,9 @@ python scripts/ats_check.py match <id>      # add --dry-run to score without gat
 
 This computes a **deterministic `match_score` (0–100)** by exact overlap of the JD's
 **must-haves / nice-to-haves** against skills the candidate **genuinely has**, plus a
-commute/remote **location fit** from `profile.yaml` `matching`. It writes a human-
+commute/remote **location fit** from `profile.yaml` `matching`. Which requirement
+words it recognises comes from `profile.yaml` `domain` (the user's field
+vocabulary from step 0). It writes a human-
 readable **Match Report** to `applications/<id>/match_report.md` and stores it. Rules:
 
 - It credits **exact skills only** — Flask ≠ FastAPI, MySQL ≠ PostgreSQL, JS ≠ TS.
@@ -259,8 +358,9 @@ Work the `APPROVED` queue **one job at a time, highest score first**
    structure), and `references/german_cv.md` for conventions.
 2. Write two files into `applications/<id>/`:
    - `cv.md` — the tailored CV, built by filling in `references/cv_template.md`.
-     **Follow that template exactly**: same section order (Skills → Projects →
-     Education → Certifications — NO Summary section), same letterhead shape.
+     **Follow that template exactly**: same section order (Skills → Experience →
+     Projects → Education → Certifications — NO Summary section; drop Experience
+     or Projects only if `master_cv.md` has none), same letterhead shape.
      Replace every `{{placeholder}}` and delete every `<!-- comment -->` — the
      finished file must contain neither.
    - `cover_letter.md` — the cover letter, built by filling in
@@ -278,17 +378,19 @@ Work the `APPROVED` queue **one job at a time, highest score first**
 into it. You are *reordering, selecting, and rephrasing* from `master_cv.md`,
 never inventing:
 - **No Summary section.** The CV opens at Skills, right after the contact line.
-- **Include ALL projects** from `master_cv.md` — do not drop any. Order them
-  most-relevant-to-this-posting first and rephrase each one's angle toward the
-  role, but the full project list must appear.
+- **Include ALL work experience and ALL projects** from `master_cv.md` — do not
+  drop any. Order each list most-relevant-to-this-posting first (experience stays
+  reverse-chronological if the posting is German-market) and rephrase each entry's
+  angle toward the role, but every entry must appear.
 - Reorder the skills so the posting's required skills that the candidate
   **genuinely has** appear first. Mirror the posting's exact keywords **only when
-  they are true** (ATS matching), e.g. write "scikit-learn" if the posting says
-  scikit-learn and the candidate lists it.
+  they are true** (ATS matching), e.g. write "SolidWorks" if the posting says
+  SolidWorks and the candidate lists it.
 - Keep Education and Certifications intact.
 - **Dashes:** never use an em-dash or en-dash anywhere — always a plain hyphen (-),
   including project titles, date ranges and the language line.
-- The contact line always includes **GitHub and LinkedIn**.
+- The contact line always includes **LinkedIn**, and **GitHub** whenever the
+  profile has one (`contact.github`).
 - **ATS-friendly formatting:** plain markdown headings, normal bullet lists, no
   tables, no columns, no images. **Length: exactly two full pages** — render with
   md2pdf and check the page count; tune bullets/wording so page two is filled and
@@ -299,12 +401,15 @@ never inventing:
 
 **Cover letter** — fill `references/cover_letter_template.md`; the rules below are
 baked into it. Short (≈180–250 words, one page), specific to *this* company
-and role: name the company, connect 1–2 real projects to what they do, state
-Werkstudent/availability and English C2 / German A1 honestly. Follow
+and role: name the company, connect 1–2 real projects or jobs to what they do,
+state availability (from `profile.yaml` `availability`) and the candidate's real
+language levels (from `constraints`) honestly. Follow
 `references/german_cv.md` for German-market norms (contact block, date/place
-line, formal greeting/closing). Default to **English**; if the posting explicitly
-requires German, still draft in English and **flag** that a German version is
-needed — do not machine-write fluent German the candidate can't back up.
+line, formal greeting/closing). **Letter language:** if the candidate's German is
+below B2, default to **English**; if the posting explicitly requires German, still
+draft in English and **flag** that a German version is needed — do not
+machine-write fluent German the candidate can't back up. If their German is B2 or
+better, match the posting's language.
 
 3. **Verify accuracy + ATS hygiene — HARD GATE, do this before anything else:**
    ```bash
@@ -339,31 +444,31 @@ python scripts/md2pdf.py applications/<id>/cover_letter.md applications/<id>/cov
 
 For a German-market employer, also offer a German version (`cv_de.md`,
 `cover_letter_de.md`) following `references/german_cv.md` — but only draft German
-if the user asks; keep the honest A1 caveat.
+if the user asks; keep the honest language-level statement.
 
 ### 5. APPLY  *(user applies; you hand off links + paths, then **PAUSE**)*
 
-**Do NOT drive a browser to apply.** The user tried assisted-browser apply and
-rejected it as slow and not worth it (the file-upload tool can't reach generated
-files, and the final submit is his anyway). The handoff he wants, per job:
+**Do NOT drive a browser to apply.** Assisted-browser apply was tried and
+rejected as slow and not worth it (the file-upload tool can't reach generated
+files, and the final submit is the user's anyway). The handoff, per job:
 
 1. One-line summary of what you tailored + any missing must-haves you flagged.
 2. **The apply URL.**
 3. **Both PDF paths as full, absolute, copy-pasteable Windows paths** — every time,
    without being asked. Not a markdown link, not a repo-relative path, not "the two
-   PDFs in applications/<id>/". He opens them in a Windows file picker, so only the
+   PDFs in applications/<id>/". The user opens them in a file picker, so only the
    full path is usable. Build them from the skill's own install location:
    ```
    <SKILL_ROOT>\applications\<id>\cv.pdf
    <SKILL_ROOT>\applications\<id>\cover_letter.pdf
    ```
    where `<SKILL_ROOT>` is wherever this skill is installed.
-Then **STOP.** He applies himself and reports back ("applied to X", "X no longer
-available", or pastes a rejection). When he pastes a form question ("notice period?",
+Then **STOP.** The user applies themselves and reports back ("applied to X", "X no
+longer available", or pastes a rejection). When they paste a form question ("notice period?",
 "why did you apply?"), give a ready-to-paste answer grounded in `profile.yaml` /
 `master_cv.md`.
 
-**Hard rules:** never open a portal or fill a form on his behalf; never fabricate an
+**Hard rules:** never open a portal or fill a form on the user's behalf; never fabricate an
 answer to a form field — surface the gap instead. The loop is resumable.
 
 ### 6. TRACK  *(script)*
@@ -416,7 +521,12 @@ dead-ended or deliberately parked). `insights.py` already reports these correctl
 - **The deterministic `match_score` gates**, not vibes. Sub-threshold jobs go to
   `SKIPPED_LOW_MATCH`; never hand-wave a weak match past the gate. Exact skills
   only — no adjacent credit (Flask ≠ FastAPI, MySQL ≠ PostgreSQL, JS ≠ TS).
-- **Honor constraints** from profile.yaml when ranking: German-fluency-required
-  or full-time-senior roles are poor fits and must be down-ranked.
+- **Honor constraints** from profile.yaml when ranking: roles demanding a language
+  level, employment type or seniority the user doesn't have are poor fits and must
+  be down-ranked.
+- **Targeting comes from the user, never from this file.** Roles, fields, skills
+  and vocabulary are derived from the user's CV and answers in step 0. Don't steer
+  anyone toward a field their background doesn't support, and don't add a skill to
+  the profile because their target field expects it.
 - **One job at a time** through tailor/apply. The loop is resumable via SQLite —
   you can stop and pick up where the statuses left off.

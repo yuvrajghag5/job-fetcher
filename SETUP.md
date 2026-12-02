@@ -70,8 +70,27 @@ pip install requests pyyaml
 
 ## 3. Configure your profile & search
 
-The skill ships **only templates** — you create your private copies. These copies
-are git-ignored, so your data is never committed.
+The skill ships **only templates**. Your private copies are git-ignored, so your
+data is never committed.
+
+### Recommended: let Claude onboard you
+
+Open Claude Code and say *"set up my job search"*, then paste your CV or give its
+file path (PDF / DOCX / MD). Claude reads it and asks only what the CV can't
+answer: what you want next, employment type, where, work permit, language
+levels. It then derives everything from **your** background — the role titles
+to search for (German + English), the fields that count as a match, your skills,
+your constraints, and your field's keyword vocabulary — and shows you a summary
+before writing:
+
+- `assets/profile/profile.yaml`
+- `assets/profile/master_cv.md` (your CV, transcribed — nothing embellished)
+- `search_config.yaml`
+
+Re-run it any time your CV or goals change (*"re-target my job search"*).
+Skip to [step 4](#4-optional-enable-keyed-sources).
+
+### Or by hand
 
 ```bash
 # from the skill folder
@@ -89,16 +108,18 @@ Copy-Item search_config.example.yaml          search_config.yaml
 
 Now edit the three config files:
 
-1. **`assets/profile/profile.yaml`** — who you are: name, contact, skills,
-   work-authorization, availability, and **constraints** (language level,
-   hours cap, seniority). This drives how Claude ranks fit.
+1. **`assets/profile/profile.yaml`** — who you are: name, contact, `background`
+   (field of study, experience), `targets` (fields and role titles you want),
+   skills, work-authorization, availability, **constraints** (language level,
+   hours cap, seniority) and `domain` (your field's keywords). This drives how
+   Claude ranks fit.
 2. **`assets/profile/master_cv.md`** — your full, real CV. This is the **single
    source of truth** for tailoring: Claude only reorders/selects/rephrases from
    here, it never invents experience. Put everything true about you in it.
 3. **`search_config.yaml`** — *what* to search for: `roles`, `locations`,
    `radius_km`, `published_within_days`, and which `sources` to enable. The
-   shipped example carries placeholder cities (`Your City`) - replace them, or
-   fetch returns nothing useful.
+   shipped example carries placeholder roles (`Werkstudent <Your Field>`) and
+   cities (`Your City`) - replace them, or fetch returns nothing useful.
 
 ---
 
@@ -160,7 +181,8 @@ installed it as a personal skill — and confirm the skill is live by typing:
 
 **The easy way — talk to Claude Code:**
 
-- *"find jobs"* / *"any new werkstudent data science roles"*
+- *"set up my job search"* + your CV → onboarding (first time / goals changed)
+- *"find jobs"* / *"any new working-student roles"*
 - paste a LinkedIn/StepStone/Indeed/Xing job description → it enters the pipeline
 - *"rank these"* → review shortlist → *"approve 1 and 4"*
 - *"tailor my CV for job 1"* → *"make PDFs"*
@@ -203,7 +225,7 @@ git ls-files | grep -Ei "profile\.yaml|master_cv\.md|search_config\.yaml|\.env$|
 |---------|-----|
 | `ModuleNotFoundError: requests` / `yaml` | `pip install -r requirements.txt` (check you're on the right Python: `python -m pip install -r requirements.txt`). |
 | Claude Code doesn't see the skill | Ensure `SKILL.md` sits at the **top level** of the installed folder, then restart Claude Code. Confirm the path is under a `skills/` dir. |
-| `fetch.py` returns 0 new jobs | First run? Check you replaced the placeholder cities in `search_config.yaml`. Otherwise normal once the pool is picked over — **broaden the terms** in `search_config.yaml` (add roles/cities); deeper paging just returns duplicates. |
+| `fetch.py` returns 0 new jobs | First run? Check the placeholder roles/cities in `search_config.yaml` were replaced (onboarding does this). Otherwise normal once the pool is picked over — **broaden the terms** in `search_config.yaml` (add roles/cities); deeper paging just returns duplicates. |
 | jsearch/adzuna "skipped" | Expected when their keys aren't set in `.env`. bundesagentur + arbeitnow still run. |
 | `! HTTP 403` from **bundesagentur** | The Jobsuche API is refusing the request at the edge (empty body, 403 regardless of key). Usually rate-limiting or an IP/network block rather than a bad key - the key `jobboerse-jobsuche` is public and static. Wait, retry later, or try another network. `arbeitnow` and pasted JDs keep working meanwhile; `fetch.py` logs the 403 and carries on to the other sources. |
 | PDF export fails | Install Chrome or Edge; `md2pdf.py` drives it headless. Only needed for PDFs. |

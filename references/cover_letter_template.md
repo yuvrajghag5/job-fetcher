@@ -14,12 +14,15 @@
   4. Keep the body to ~180-250 words / 3 short paragraphs - ONE page.
 
   LANGUAGE (check profile.yaml -> constraints.german_level before writing)
-  • DEFAULT TO ENGLISH. Most DACH tech/AI employers accept English applications.
+  • German below B2 → DEFAULT TO ENGLISH. Many DACH employers accept English
+    applications, especially international teams.
   • If the posting is English / "English is our working language" → English, no caveat.
   • If the posting EXPLICITLY requires German (e.g. "verhandlungssicheres Deutsch",
-    "sehr gute Deutschkenntnisse", "Deutsch mind. C1"): still draft in English AND
-    flag to the user that (a) a German version is needed and (b) the German-level
-    requirement may be a genuine blocker. NEVER machine-write fluent German.
+    "sehr gute Deutschkenntnisse", "Deutsch mind. C1") and the candidate is below
+    that level: still draft in English AND flag to the user that (a) a German
+    version is needed and (b) the German-level requirement may be a genuine
+    blocker. NEVER machine-write fluent German the candidate can't back up.
+  • German B2 or better → write in the posting's language.
 
   RULES (from references/german_cv.md - do not break)
   • Name the company and, if the posting names a recruiter, address them by name.
@@ -27,7 +30,7 @@
   • Recipient street/postal line: include ONLY if the posting gives it. Never invent
     an address - company name + city is fine when the address is unknown.
   • Body = 3 paragraphs: (1) why THIS company/role, showing you read the posting;
-    (2) 1-2 real projects/skills mapped to their needs; (3) availability + honest
+    (2) 1-2 real jobs/projects/skills mapped to their needs; (3) availability + honest
     language levels + a confident interview request.
   • State the candidate's REAL levels plainly, taken from profile.yaml ->
     constraints (english, german_level). Never imply fluency they lack.
@@ -57,7 +60,7 @@
 read the posting, and state who you are in one line (degree + current grade, from
 assets/profile/master_cv.md) and what you'd bring.}}
 
-{{PARAGRAPH 2 - map 1-2 REAL projects/skills from master_cv.md to their actual
+{{PARAGRAPH 2 - map 1-2 REAL jobs/projects/skills from master_cv.md to their actual
 tasks. Be concrete (name the project, the tech, the outcome), not generic. If a
 must-have is genuinely missing, address it honestly rather than papering over it.}}
 
